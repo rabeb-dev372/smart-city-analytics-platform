@@ -1,0 +1,26 @@
+# Environnement & secrets
+.env
+*.env
+.streamlit/secrets.toml
+application-local.properties
+application-local.yml
+
+# Java / Spring Boot (Maven & Gradle)
+target/
+build/
+.gradle/
+*.jar
+*.war
+*.class
+
+# Python / Streamlit
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS & éditeurs
+.DS_Store
+.vscode/
+.idea/
+*.iml
