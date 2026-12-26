@@ -7,6 +7,7 @@ from app.db import open_pool, close_pool, get_conn
 from app.routers import zones
 from app.routers import citoyens
 from app.routers import interventions   
+from app.routers import trajets
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -38,3 +39,4 @@ def health(conn: psycopg.Connection = Depends(get_conn)):
 app.include_router(zones.router)
 app.include_router(citoyens.router)
 app.include_router(interventions.router)
+app.include_router(trajets.router)
