@@ -56,15 +56,21 @@ CREATE TABLE moyen_mobilite (
 );
 
 CREATE TABLE intervention (
-    id_inv        UUID           PRIMARY KEY DEFAULT gen_random_uuid(),
-    date_inv      DATE           NOT NULL,
-    heure_inv     TIME           NOT NULL,
-    nature        VARCHAR(120)   NOT NULL,
-    duree_min     INTEGER        NOT NULL CHECK (duree_min >= 0),
-    cout          NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (cout >= 0),
-    impact_co2    NUMERIC(12, 4) NOT NULL DEFAULT 0,
-    validation_ia BOOLEAN        NOT NULL DEFAULT FALSE,
-    uuid_capteur  UUID           NOT NULL REFERENCES capteur(uuid_capteur) ON DELETE RESTRICT
+    id_inv         UUID           PRIMARY KEY DEFAULT gen_random_uuid(),
+    uuid_capteur   UUID           NOT NULL REFERENCES capteur(uuid_capteur) ON DELETE RESTRICT,
+    date_inv       DATE           NOT NULL,
+    heure_inv      TIME           NOT NULL,
+    nature         VARCHAR(20)    NOT NULL
+        CHECK (nature IN ('predictive', 'corrective', 'curative')),
+    statut         VARCHAR(20)    NOT NULL DEFAULT 'en_cours'
+        CHECK (statut IN ('planifiee', 'en_cours', 'validee', 'annulee')),
+    duree_min      INTEGER        NOT NULL CHECK (duree_min > 0),
+    cout           NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (cout >= 0),
+    impact_co2     NUMERIC(12, 4) NOT NULL DEFAULT 0,
+    validation_ia  BOOLEAN        NOT NULL DEFAULT FALSE,
+    validee_le     TIMESTAMPTZ,
+    created_at     TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+    CHECK (statut <> 'validee' OR validee_le IS NOT NULL)
 );
 
 CREATE TABLE citoyen (
@@ -152,6 +158,10 @@ CREATE INDEX idx_mesure_date_cap           ON mesure(date_mesure DESC, uuid_capt
 CREATE INDEX idx_intervention_date_nature  ON intervention(date_inv DESC, nature);
 CREATE INDEX idx_citoyen_score             ON citoyen(score DESC);
 CREATE INDEX idx_trajet_co2                ON trajet(economie_co2 DESC);
+CREATE INDEX idx_intervention_capteur_date
+    ON intervention (uuid_capteur, date_inv DESC, heure_inv DESC);
 
+CREATE INDEX idx_intervention_statut
+    ON intervention (statut);
 
 COMMIT;

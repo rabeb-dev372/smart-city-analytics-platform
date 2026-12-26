@@ -50,7 +50,20 @@ FROM (VALUES
   (DATE '2026-12-20', TIME '08:00', 58.0::numeric, 'dB',    'c0000000-0000-0000-0000-000000000005'::uuid),
   (DATE '2026-12-20', TIME '08:00', 15.1::numeric, '°C',    'c0000000-0000-0000-0000-000000000006'::uuid),
   (DATE '2026-12-18', TIME '12:00', 31.2::numeric, 'µg/m3', 'c0000000-0000-0000-0000-000000000007'::uuid),
-  (DATE '2026-12-20', TIME '08:00', 13.6::numeric, '°C',    'c0000000-0000-0000-0000-000000000008'::uuid)
+  (DATE '2026-12-20', TIME '08:00', 13.6::numeric, '°C',    'c0000000-0000-0000-0000-000000000008'::uuid),
+  ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis')::date,
+   ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '2 hours')::time,
+   19.4::numeric, 'µg/m3', 'c0000000-0000-0000-0000-000000000001'::uuid),
+  ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis')::date,
+   ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '3 hours')::time,
+   22.1::numeric, 'µg/m3', 'c0000000-0000-0000-0000-000000000004'::uuid),
+  -- Périmée (> 24h) sur c0000000-...-0002 (actif mais hors fraîcheur par défaut)
+  (((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '48 hours')::date,
+   '08:00'::time, 14.2::numeric, '°C', 'c0000000-0000-0000-0000-000000000002'::uuid),
+  -- Fraîche sur c0000000-...-0003 (en maintenance + intervention corrective)
+  ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis')::date,
+   ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '1 hour')::time,
+   65.0::numeric, 'dB', 'c0000000-0000-0000-0000-000000000003'::uuid)
 ) AS v(date_mesure, heure_mesure, valeur, unite, uuid_capteur)
 WHERE NOT EXISTS (
   SELECT 1 FROM mesure m
@@ -64,12 +77,19 @@ INSERT INTO technicien (id_tech, nom, prenom, email) VALUES
   ('d0000000-0000-0000-0000-000000000002', 'Test', 'Ines', 'ines@example.com')
 ON CONFLICT (id_tech) DO NOTHING;
 
-INSERT INTO intervention (id_inv, date_inv, heure_inv, nature, duree_min, cout, impact_co2, validation_ia, uuid_capteur) VALUES
-  ('e0000000-0000-0000-0000-000000000001', '2026-12-21', '10:00', 'corrective', 45, 80.00, 1.2, TRUE,
+INSERT INTO intervention (
+  id_inv, date_inv, heure_inv, nature, statut, duree_min, cout, impact_co2, validation_ia, validee_le, uuid_capteur
+) VALUES
+  ('e0000000-0000-0000-0000-000000000001', '2026-12-21', '10:00', 'corrective', 'validee', 45, 80.00, 1.2, TRUE, '2026-12-21 11:15:00+01',
    'c0000000-0000-0000-0000-000000000003'),
-  ('e0000000-0000-0000-0000-000000000002', '2026-12-22', '14:30', 'predictive', 30, 45.00, 0.5, TRUE,
+  ('e0000000-0000-0000-0000-000000000002', '2026-12-22', '14:30', 'predictive', 'en_cours', 30, 45.00, 0.5, TRUE, NULL,
+   'c0000000-0000-0000-0000-000000000001'),
+  ('e0000000-0000-0000-0000-000000000003', CURRENT_DATE, '09:00', 'curative', 'en_cours', 60, 120.00, 2.0, FALSE, NULL,
+   'c0000000-0000-0000-0000-000000000004'),
+  ('e0000000-0000-0000-0000-000000000004', CURRENT_DATE, '10:30', 'predictive', 'validee', 35, 60.00, 1.7500, TRUE, NOW(),
    'c0000000-0000-0000-0000-000000000001')
 ON CONFLICT (id_inv) DO NOTHING;
+
 
 INSERT INTO citoyen (id_cit, nom, adresse, score, email, tel, id_zone) VALUES
   ('f0000000-0000-0000-0000-000000000001', 'Amine Test', 'Sahloul', 75, 'amine@example.com', NULL,
