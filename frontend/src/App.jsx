@@ -1,7 +1,11 @@
-
-import { useState } from "react";
-import { MapContainer, TileLayer, Marker, Popup, CircleMarker } from "react-leaflet";
+import { useEffect, useState } from "react";
+import { MapContainer, TileLayer, Popup, CircleMarker } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
+import {
+  fetchEngagementCarbone,
+  fetchHealth,
+  fetchZones,
+} from "./services/api";
 
 const initialSensors = [
   { id: "SN-001", name: "City Center", type: "Air Quality", value: "42 AQI", status: "Online" },
@@ -9,6 +13,49 @@ const initialSensors = [
   { id: "SN-003", name: "Corniche", type: "Traffic", value: "High", status: "Online" },
   { id: "SN-004", name: "Industrial Zone", type: "Air Quality", value: "76 AQI", status: "Warning" },
   { id: "SN-005", name: "Medina", type: "Energy", value: "320 kWh", status: "Online" },
+];
+
+const fallbackMapSensors = [
+  {
+    id: "SN-001",
+    name: "Sousse Medina",
+    type: "Air Quality",
+    value: "42 AQI",
+    status: "Online",
+    position: [35.8256, 10.6369],
+  },
+  {
+    id: "SN-002",
+    name: "Bou Jaafar",
+    type: "Temperature",
+    value: "28°C",
+    status: "Online",
+    position: [35.8315, 10.6405],
+  },
+  {
+    id: "SN-003",
+    name: "Sahloul",
+    type: "Traffic",
+    value: "High",
+    status: "Warning",
+    position: [35.8355, 10.6100],
+  },
+  {
+    id: "SN-004",
+    name: "Khezama",
+    type: "Air Quality",
+    value: "76 AQI",
+    status: "Warning",
+    position: [35.8410, 10.6250],
+  },
+  {
+    id: "SN-005",
+    name: "Port El Kantaoui",
+    type: "Energy",
+    value: "320 kWh",
+    status: "Online",
+    position: [35.8920, 10.5980],
+  },
 ];
 
 const navGroups = [
@@ -38,12 +85,67 @@ const navGroups = [
 const trafficData = [38, 55, 45, 72, 60, 85, 68, 48, 75, 58, 90, 70];
 const energyData = [42, 55, 48, 68, 60, 78, 65, 85, 72, 90, 75, 82];
 
+const sousseZoneCoords = {
+  "akouda": [35.871, 10.568],
+  "hammam sousse": [35.8597, 10.6014],
+  "hay riadh": [35.815, 10.618],
+  "kalaa kebira": [35.8736, 10.5372],
+  "khezama": [35.841, 10.625],
+  "msaken": [35.729, 10.58],
+  "sahloul": [35.8355, 10.61],
+  "sousse medina": [35.8256, 10.6369],
+  "bou jaafar": [35.8315, 10.6405],
+  "port el kantaoui": [35.892, 10.598],
+};
+
+function normalizeZoneKey(label) {
+  return String(label ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+function normalizeZonesToMapSensors(zones) {
+  if (!Array.isArray(zones) || zones.length === 0) return fallbackMapSensors;
+
+  const fallbackTypes = ["Air Quality", "Temperature", "Traffic", "Energy"];
+
+  const mapped = zones
+    .map((zone, index) => {
+      const name = zone.nom_zone ?? zone.nom ?? zone.name ?? `Zone ${index + 1}`;
+      const key = normalizeZoneKey(name);
+      const rawLat = Number(zone.lat ?? zone.latitude ?? zone.y);
+      const rawLng = Number(zone.lng ?? zone.longitude ?? zone.x);
+      const coords =
+        Number.isFinite(rawLat) && Number.isFinite(rawLng)
+          ? [rawLat, rawLng]
+          : sousseZoneCoords[key];
+
+      if (!coords) return null;
+
+      return {
+        id: zone.id_zone ?? zone.id ?? `ZN-${index + 1}`,
+        name,
+        type: zone.type_zone ?? zone.type ?? fallbackTypes[index % fallbackTypes.length],
+        value: zone.valeur ?? zone.indice ?? "PostgreSQL",
+        status: zone.statut ?? zone.status ?? "Online",
+        position: coords,
+      };
+    })
+    .filter(Boolean);
+
+  return mapped.length > 0 ? mapped : fallbackMapSensors;
+}
+
 function Chart({ data, color = "#16b8d5", labels = [] }) {
-  const points = data.map((value, index) => {
-    const x = 30 + (index * 540) / (data.length - 1);
-    const y = 175 - value * 1.45;
-    return `${x},${y}`;
-  }).join(" ");
+  const points = data
+    .map((value, index) => {
+      const x = 30 + (index * 540) / (data.length - 1);
+      const y = 175 - value * 1.45;
+      return `${x},${y}`;
+    })
+    .join(" ");
 
   const area = `30,190 ${points} 570,190`;
 
@@ -54,7 +156,14 @@ function Chart({ data, color = "#16b8d5", labels = [] }) {
           <line key={y} x1="30" y1={y} x2="570" y2={y} stroke="#edf1f5" strokeDasharray="4 5" />
         ))}
         <polygon points={area} fill={color} opacity="0.09" />
-        <polyline points={points} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        <polyline
+          points={points}
+          fill="none"
+          stroke={color}
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
         {data.map((value, index) => (
           <circle
             key={index}
@@ -83,36 +192,100 @@ function MetricCard({ icon, title, value, change, positive = true, subtitle }) {
       </div>
       <p className="metric-title">{title}</p>
       <h2>{value}</h2>
-      <p className={positive ? "change positive" : "change negative"}>
-        {change}
-      </p>
+      <p className={positive ? "change positive" : "change negative"}>{change}</p>
     </div>
   );
 }
 
-function SectionHeader({ title, description, action }) {
+function SectionHeader({ title, description, action, onActionClick }) {
   return (
     <div className="section-header">
       <div>
         <h2>{title}</h2>
         <p>{description}</p>
       </div>
-      {action && <span className="header-action">{action}</span>}
+      {action && (
+        <button
+          type="button"
+          className="header-action"
+          onClick={onActionClick}
+          style={{ border: 0 }}
+        >
+          {action}
+        </button>
+      )}
     </div>
   );
 }
 
-function Overview({ navigate }) {
+function SensorTable({ sensors = initialSensors }) {
+  return (
+    <div className="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Sensor ID</th>
+            <th>Location</th>
+            <th>Type</th>
+            <th>Current Value</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sensors.map((sensor) => {
+            const statusClass = String(sensor.status || "online").toLowerCase();
+            return (
+              <tr key={sensor.id}>
+                <td className="sensor-id">{sensor.id}</td>
+                <td>{sensor.name}</td>
+                <td>{sensor.type}</td>
+                <td>{sensor.value}</td>
+                <td>
+                  <span className={`status-pill ${statusClass}`}>{sensor.status}</span>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Overview({ navigate, apiState, onRefresh }) {
+  const zonesCount = apiState.zones.length;
+  const engagementItems = apiState.engagementItems;
+
+  const statusBadge =
+    apiState.status === "ok"
+      ? "● API connectée (127.0.0.1:8000)"
+      : apiState.status === "loading"
+        ? "◌ Chargement API..."
+        : "⚠ API hors ligne (fallback)";
+
   return (
     <>
       <SectionHeader
         title="City Overview"
         description="Monitor your city's performance and infrastructure in real time."
-        action="● Live monitoring"
+        action={`${statusBadge} · Rafraîchir`}
+        onActionClick={onRefresh}
       />
 
+      {apiState.error && (
+        <div className="panel" style={{ borderColor: "#f3c677", background: "#fffaf0" }}>
+          <strong>Avertissement API :</strong> {apiState.error}
+        </div>
+      )}
+
       <div className="metrics-grid">
-        <MetricCard icon="⌖" title="Active Sensors" value="248" change="↑ 12 new sensors" subtitle="Network status" />
+        <MetricCard
+          icon="⌖"
+          title="Zones (PostgreSQL)"
+          value={zonesCount > 0 ? String(zonesCount) : "248"}
+          change={zonesCount > 0 ? "Données /zones" : "↑ 12 new sensors"}
+          subtitle="Network status"
+        />
         <MetricCard icon="⇄" title="Traffic Flow" value="78%" change="↑ 5.2% from yesterday" subtitle="Traffic efficiency" />
         <MetricCard icon="☘" title="Air Quality Index" value="42 AQI" change="↓ 8% pollution level" subtitle="Good air quality" />
         <MetricCard icon="ϟ" title="Energy Consumption" value="1,284 kWh" change="↓ 3.4% from yesterday" subtitle="Today's usage" />
@@ -169,7 +342,9 @@ function Overview({ navigate }) {
               <h3>Recent Sensor Activity</h3>
               <p>Latest data received from the city network</p>
             </div>
-            <button className="text-button" onClick={() => navigate("City Map")}>View all →</button>
+            <button className="text-button" onClick={() => navigate("City Map")}>
+              View all →
+            </button>
           </div>
           <SensorTable />
         </div>
@@ -186,110 +361,94 @@ function Overview({ navigate }) {
             ["▤", "Generate report", "Reports"],
           ].map(([icon, label, page]) => (
             <button className="quick-action" key={page} onClick={() => navigate(page)}>
-              <span>{icon}</span>{label}<b>→</b>
+              <span>{icon}</span>
+              {label}
+              <b>→</b>
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-heading">
+          <div>
+            <h3>Engagement Carbone (API FastAPI)</h3>
+            <p>
+              {apiState.engagementMethode
+                ? `Méthode : ${apiState.engagementMethode}`
+                : "Source : /citoyens/engagement-carbone?limite=10"}
+            </p>
+          </div>
+          <span className="period-label">{engagementItems.length} citoyens</span>
+        </div>
+
+        {engagementItems.length > 0 ? (
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Citoyen</th>
+                  <th>Zone</th>
+                  <th>Indice Engagement</th>
+                  <th>Score Écologique</th>
+                  <th>Consultations</th>
+                  <th>Mobilité</th>
+                </tr>
+              </thead>
+              <tbody>
+                {engagementItems.map((item, index) => {
+                  const fullName =
+                    item.nom ??
+                    item.nom_complet ??
+                    ([item.prenom, item.nom].filter(Boolean).join(" ") ||
+                      `Citoyen #${index + 1}`);
+                  const mobilityLabel = item.moyens_preferes
+                    ? `${item.moyens_preferes} (${item.nb_moyens_mobilite ?? 0})`
+                    : `${item.nb_moyens_mobilite ?? 0} moyen(s)`;
+
+                  return (
+                    <tr key={item.id_cit ?? item.id_citoyen ?? item.id ?? index}>
+                      <td className="sensor-id">{fullName}</td>
+                      <td>{item.nom_zone ?? "-"}</td>
+                      <td>{item.indice_engagement ?? "-"}</td>
+                      <td>{item.score_ecologique ?? item.score ?? "-"}</td>
+                      <td>{item.nb_consultations ?? "-"}</td>
+                      <td>{mobilityLabel}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="disclaimer">
+            {apiState.status === "loading"
+              ? "Chargement des données d'engagement carbone..."
+              : "Aucune donnée reçue depuis /citoyens/engagement-carbone."}
+          </p>
+        )}
       </div>
     </>
   );
 }
 
-function SensorTable({ sensors = initialSensors }) {
-  return (
-    <div className="table-scroll">
-      <table>
-        <thead>
-          <tr>
-            <th>Sensor ID</th>
-            <th>Location</th>
-            <th>Type</th>
-            <th>Current Value</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {sensors.map((sensor) => (
-            <tr key={sensor.id}>
-              <td className="sensor-id">{sensor.id}</td>
-              <td>{sensor.name}</td>
-              <td>{sensor.type}</td>
-              <td>{sensor.value}</td>
-              <td><span className={`status-pill ${sensor.status.toLowerCase()}`}>{sensor.status}</span></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-
-function CityMapPage() {
-  const sensors = [
-    {
-      id: "SN-001",
-      name: "Sousse Medina",
-      type: "Air Quality",
-      value: "42 AQI",
-      status: "Online",
-      position: [35.8256, 10.6369],
-    },
-    {
-      id: "SN-002",
-      name: "Bou Jaafar",
-      type: "Temperature",
-      value: "28°C",
-      status: "Online",
-      position: [35.8315, 10.6405],
-    },
-    {
-      id: "SN-003",
-      name: "Sahloul",
-      type: "Traffic",
-      value: "High",
-      status: "Warning",
-      position: [35.8355, 10.6100],
-    },
-    {
-      id: "SN-004",
-      name: "Khezama",
-      type: "Air Quality",
-      value: "76 AQI",
-      status: "Warning",
-      position: [35.8410, 10.6250],
-    },
-    {
-      id: "SN-005",
-      name: "Port El Kantaoui",
-      type: "Energy",
-      value: "320 kWh",
-      status: "Online",
-      position: [35.8920, 10.5980],
-    },
-  ];
-
+function CityMapPage({ zones = [] }) {
+  const sensors = normalizeZonesToMapSensors(zones);
   const [filter, setFilter] = useState("All");
 
-  const filteredSensors = sensors.filter(
-    (sensor) => filter === "All" || sensor.type === filter
-  );
+  const filteredSensors = sensors.filter((sensor) => filter === "All" || sensor.type === filter);
 
   return (
     <>
       <SectionHeader
         title="Sousse City Map"
-        description="Explore real geographic locations and simulated smart city sensors."
+        description="Explore real geographic locations and smart city zones."
       />
 
       <div className="panel">
         <div className="map-toolbar">
           <strong>Interactive Sensor Map</strong>
-
-          <select
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          >
+          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option>All</option>
             <option>Air Quality</option>
             <option>Temperature</option>
@@ -298,8 +457,7 @@ function CityMapPage() {
           </select>
         </div>
 
-        
-      <MapContainer
+        <MapContainer
           center={[35.80, 10.59]}
           zoom={11}
           minZoom={10}
@@ -328,8 +486,8 @@ function CityMapPage() {
               center={sensor.position}
               radius={9}
               pathOptions={{
-                color: sensor.status === "Online" ? "#16a085" : "#e5a63a",
-                fillColor: sensor.status === "Online" ? "#16a085" : "#e5a63a",
+                color: String(sensor.status).toLowerCase() === "online" ? "#16a085" : "#e5a63a",
+                fillColor: String(sensor.status).toLowerCase() === "online" ? "#16a085" : "#e5a63a",
                 fillOpacity: 0.9,
               }}
             >
@@ -371,7 +529,6 @@ function CityMapPage() {
   );
 }
 
-
 function TrafficPage() {
   return (
     <>
@@ -384,18 +541,23 @@ function TrafficPage() {
       </div>
       <div className="panel">
         <div className="panel-heading">
-          <div><h3>Traffic Flow Analysis</h3><p>Estimated traffic activity throughout the day</p></div>
+          <div>
+            <h3>Traffic Flow Analysis</h3>
+            <p>Estimated traffic activity throughout the day</p>
+          </div>
           <span className="period-label">Today</span>
         </div>
         <Chart data={trafficData} />
       </div>
       <div className="panel">
         <h3>Traffic Zones</h3>
-        <SensorTable sensors={[
-          { id: "TR-001", name: "City Center", type: "Main Road", value: "High", status: "Warning" },
-          { id: "TR-002", name: "Corniche", type: "Coastal Road", value: "Moderate", status: "Online" },
-          { id: "TR-003", name: "Sahloul", type: "Urban Road", value: "Normal", status: "Online" },
-        ]} />
+        <SensorTable
+          sensors={[
+            { id: "TR-001", name: "City Center", type: "Main Road", value: "High", status: "Warning" },
+            { id: "TR-002", name: "Corniche", type: "Coastal Road", value: "Moderate", status: "Online" },
+            { id: "TR-003", name: "Sahloul", type: "Urban Road", value: "Normal", status: "Online" },
+          ]}
+        />
       </div>
     </>
   );
@@ -413,7 +575,10 @@ function EnvironmentPage() {
       </div>
       <div className="panel">
         <div className="panel-heading">
-          <div><h3>Environmental Trends</h3><p>Air quality readings over the day</p></div>
+          <div>
+            <h3>Environmental Trends</h3>
+            <p>Air quality readings over the day</p>
+          </div>
           <span className="period-label">Today</span>
         </div>
         <Chart data={[65, 60, 55, 48, 52, 45, 42, 48, 40, 43, 42, 38]} color="#16b8a6" />
@@ -438,18 +603,23 @@ function EnergyPage() {
       </div>
       <div className="panel">
         <div className="panel-heading">
-          <div><h3>Energy Consumption</h3><p>Estimated energy usage throughout the day</p></div>
+          <div>
+            <h3>Energy Consumption</h3>
+            <p>Estimated energy usage throughout the day</p>
+          </div>
           <span className="period-label">Today</span>
         </div>
         <Chart data={energyData} color="#e5a63a" />
       </div>
       <div className="panel">
         <h3>Energy Monitoring Points</h3>
-        <SensorTable sensors={[
-          { id: "EN-001", name: "Medina", type: "Electricity", value: "320 kWh", status: "Online" },
-          { id: "EN-002", name: "City Center", type: "Electricity", value: "285 kWh", status: "Online" },
-          { id: "EN-003", name: "Sahloul", type: "Electricity", value: "410 kWh", status: "Warning" },
-        ]} />
+        <SensorTable
+          sensors={[
+            { id: "EN-001", name: "Medina", type: "Electricity", value: "320 kWh", status: "Online" },
+            { id: "EN-002", name: "City Center", type: "Electricity", value: "285 kWh", status: "Online" },
+            { id: "EN-003", name: "Sahloul", type: "Electricity", value: "410 kWh", status: "Warning" },
+          ]}
+        />
       </div>
     </>
   );
@@ -469,17 +639,26 @@ function PredictionsPage() {
         <h3>Prediction Insights</h3>
         <div className="insight-card">
           <span className="insight-icon">⇄</span>
-          <div><strong>Traffic congestion forecast</strong><p>Traffic activity may increase around the city center during peak hours.</p></div>
+          <div>
+            <strong>Traffic congestion forecast</strong>
+            <p>Traffic activity may increase around the city center during peak hours.</p>
+          </div>
           <span className="status-pill warning">Medium</span>
         </div>
         <div className="insight-card">
           <span className="insight-icon">☘</span>
-          <div><strong>Air quality forecast</strong><p>Environmental conditions are expected to remain within a good range.</p></div>
+          <div>
+            <strong>Air quality forecast</strong>
+            <p>Environmental conditions are expected to remain within a good range.</p>
+          </div>
           <span className="status-pill online">Low risk</span>
         </div>
         <div className="insight-card">
           <span className="insight-icon">ϟ</span>
-          <div><strong>Energy demand forecast</strong><p>A moderate increase in energy demand is expected tomorrow.</p></div>
+          <div>
+            <strong>Energy demand forecast</strong>
+            <p>A moderate increase in energy demand is expected tomorrow.</p>
+          </div>
           <span className="status-pill warning">Medium</span>
         </div>
       </div>
@@ -488,35 +667,70 @@ function PredictionsPage() {
   );
 }
 
-function ReportsPage() {
+function ReportsPage({ engagementItems = [], zonesCount = 0 }) {
+  const escapeCSV = (value) => {
+    const str = String(value ?? "");
+    return `"${str.replaceAll('"', '""')}"`;
+  };
+
   const exportCSV = () => {
     const rows = [
       ["Metric", "Value"],
-      ["Active Sensors", "248"],
+      ["Zones Loaded", String(zonesCount)],
       ["Traffic Efficiency", "78%"],
       ["Air Quality Index", "42 AQI"],
       ["Energy Consumption", "1284 kWh"],
+      [],
+      [
+        "Citoyen",
+        "Zone",
+        "Indice Engagement",
+        "Score Ecologique",
+        "Consultations",
+        "Mobilite",
+        "Nb Moyens Mobilite",
+      ],
+      ...engagementItems.map((item, index) => [
+        item.nom ??
+          item.nom_complet ??
+          ([item.prenom, item.nom].filter(Boolean).join(" ") ||
+            `Citoyen #${index + 1}`),
+        item.nom_zone ?? "",
+        item.indice_engagement ?? "",
+        item.score_ecologique ?? item.score ?? "",
+        item.nb_consultations ?? "",
+        item.moyens_preferes ?? "",
+        item.nb_moyens_mobilite ?? "",
+      ]),
     ];
-    const csv = rows.map((row) => row.join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+
+    const csv = rows.map((row) => row.map(escapeCSV).join(",")).join("\n");
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
     link.download = "smart-city-report.csv";
+    document.body.appendChild(link);
     link.click();
+    link.remove();
     URL.revokeObjectURL(url);
   };
 
   return (
     <>
-      <SectionHeader title="Reports & Analytics" description="Review city performance indicators and export summary reports." />
+      <SectionHeader
+        title="Reports & Analytics"
+        description="Review city performance indicators and export summary reports."
+      />
       <div className="panel report-panel">
         <div>
           <span className="report-icon">▤</span>
           <h3>City Performance Report</h3>
-          <p>Export a CSV summary containing the current sample dashboard indicators.</p>
+          <p>Export a CSV summary containing dashboard metrics and API engagement data.</p>
         </div>
-        <button className="primary-button" onClick={exportCSV}>↓ Export CSV</button>
+        <button className="primary-button" onClick={exportCSV}>
+          ↓ Export CSV
+        </button>
       </div>
       <div className="panel">
         <h3>Report Summary</h3>
@@ -542,10 +756,15 @@ function SettingsPage() {
         <label>Administrator email</label>
         <input value={email} onChange={(e) => { setEmail(e.target.value); setSaved(false); }} />
         <label className="toggle-row">
-          <span><strong>Notifications</strong><small>Receive system and sensor alerts.</small></span>
+          <span>
+            <strong>Notifications</strong>
+            <small>Receive system and sensor alerts.</small>
+          </span>
           <input type="checkbox" checked={notifications} onChange={(e) => setNotifications(e.target.checked)} />
         </label>
-        <button className="primary-button" onClick={() => setSaved(true)}>Save changes</button>
+        <button className="primary-button" onClick={() => setSaved(true)}>
+          Save changes
+        </button>
         {saved && <p className="success-message">Preferences saved in this session.</p>}
       </div>
     </>
@@ -554,15 +773,82 @@ function SettingsPage() {
 
 export default function App() {
   const [activePage, setActivePage] = useState("Overview");
+  const [reloadTick, setReloadTick] = useState(0);
+  const [apiState, setApiState] = useState({
+    status: "loading",
+    error: null,
+    zones: [],
+    engagementItems: [],
+    engagementMethode: null,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadBackend() {
+      setApiState((prev) => ({ ...prev, status: "loading", error: null }));
+
+      const [healthRes, zonesRes, engagementRes] = await Promise.allSettled([
+        fetchHealth(),
+        fetchZones(),
+        fetchEngagementCarbone(10),
+      ]);
+
+      if (cancelled) return;
+
+      const zones =
+        zonesRes.status === "fulfilled"
+          ? (zonesRes.value?.items ?? zonesRes.value ?? [])
+          : [];
+      const engagementPayload =
+        engagementRes.status === "fulfilled" ? engagementRes.value : null;
+      const engagementItems = Array.isArray(engagementPayload?.items)
+        ? engagementPayload.items
+        : [];
+
+      const ok =
+        healthRes.status === "fulfilled" ||
+        zonesRes.status === "fulfilled" ||
+        engagementRes.status === "fulfilled";
+
+      const errors = [healthRes, zonesRes, engagementRes]
+        .filter((r) => r.status === "rejected")
+        .map((r) => r.reason?.message || "Erreur requête");
+
+      setApiState({
+        status: ok ? "ok" : "error",
+        error: ok ? null : errors[0] || "API FastAPI injoignable (127.0.0.1:8000)",
+        zones: Array.isArray(zones) ? zones : [],
+        engagementItems,
+        engagementMethode: engagementPayload?.methode ?? null,
+      });
+    }
+
+    loadBackend();
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadTick]);
 
   const pages = {
-    Overview: <Overview navigate={setActivePage} />,
-    "City Map": <CityMapPage />,
+    Overview: (
+      <Overview
+        navigate={setActivePage}
+        apiState={apiState}
+        onRefresh={() => setReloadTick((n) => n + 1)}
+      />
+    ),
+    "City Map": <CityMapPage zones={apiState.zones} />,
     Traffic: <TrafficPage />,
     Environment: <EnvironmentPage />,
     Energy: <EnergyPage />,
     Predictions: <PredictionsPage />,
-    Reports: <ReportsPage />,
+    Reports: (
+      <ReportsPage
+        engagementItems={apiState.engagementItems}
+        zonesCount={apiState.zones.length}
+      />
+    ),
     Settings: <SettingsPage />,
   };
 
@@ -595,7 +881,7 @@ export default function App() {
         .date-label { color: #8995a5; font-size: 12px; }
         .notification { border: 1px solid #e8edf2; border-radius: 9px; width: 36px; height: 36px; background: white; color: #53657a; font-size: 17px; }
         .main-content { padding: 32px 36px 45px; max-width: 1600px; margin: auto; }
-        .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px; }
+        .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px; gap: 12px; }
         .section-header h2 { font-size: 23px; margin: 0 0 7px; letter-spacing: -.6px; }
         .section-header p { color: #8995a5; font-size: 12px; margin: 0; }
         .header-action { font-size: 11px; color: #179b81; background: #e9f8f3; padding: 8px 12px; border-radius: 20px; }
@@ -643,16 +929,7 @@ export default function App() {
         .status-pill.offline { background: #ffeded; color: #d45c61; }
         .map-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; font-size: 12px; }
         .map-toolbar select { border: 1px solid #e5eaf0; border-radius: 6px; padding: 8px; color: #58697c; background: white; font-size: 11px; }
-        .city-map { height: 440px; position: relative; overflow: hidden; border-radius: 9px; background-color: #eaf1ed; background-image: linear-gradient(30deg, transparent 48%, #d9e5dd 49%, #d9e5dd 51%, transparent 52%), linear-gradient(120deg, transparent 48%, #d9e5dd 49%, #d9e5dd 51%, transparent 52%); background-size: 75px 75px; }
-        .map-water { position: absolute; right: -8%; top: -12%; height: 125%; width: 24%; background: #c5e7ee; border-radius: 50% 0 0 50%; transform: rotate(8deg); }
-        .map-road { position: absolute; height: 11px; width: 120%; left: -10%; background: #fff; border: 1px solid #dce5e3; z-index: 1; }
-        .road-one { top: 35%; transform: rotate(22deg); } .road-two { top: 60%; transform: rotate(-18deg); } .road-three { top: 52%; transform: rotate(76deg); }
-        .map-marker { position: absolute; z-index: 2; display: flex; align-items: center; flex-direction: column; gap: 4px; transform: translate(-50%, -50%); }
-        .map-marker span { width: 17px; height: 17px; background: #12b6d1; border: 4px solid white; border-radius: 50%; box-shadow: 0 1px 7px #789; }
-        .map-marker small { background: white; padding: 4px 7px; border-radius: 4px; font-size: 9px; color: #344a5f; box-shadow: 0 1px 4px #ccd4d4; white-space: nowrap; }
-        .map-caption { position: absolute; bottom: 16px; left: 18px; color: #7f9c94; font-size: 10px; letter-spacing: 2px; z-index: 2; }
         .map-legend { display: flex; justify-content: space-between; padding-top: 15px; color: #8491a0; font-size: 11px; }
-        .legend-dot { display: inline-block; width: 8px; height: 8px; background: #12b6d1; border-radius: 50%; margin-right: 6px; }
         .insight-card { display: flex; align-items: center; gap: 14px; padding: 17px 0; border-bottom: 1px solid #edf0f3; }
         .insight-icon { width: 36px; height: 36px; border-radius: 9px; background: #eaf8fb; color: #10a9c5; display: grid; place-items: center; font-size: 19px; flex-shrink: 0; }
         .insight-card strong { font-size: 12px; }
@@ -694,7 +971,6 @@ export default function App() {
           .section-header { align-items: flex-start; gap: 12px; }
           .section-header h2 { font-size: 20px; }
           .date-label { display: none; }
-          .city-map { height: 330px; }
           .report-panel { align-items: flex-start; flex-direction: column; }
         }
       `}</style>
@@ -703,7 +979,9 @@ export default function App() {
         <aside className="sidebar">
           <div className="brand">
             <div className="brand-logo">S</div>
-            <div className="brand-name">Smart<span>City</span></div>
+            <div className="brand-name">
+              Smart<span>City</span>
+            </div>
           </div>
 
           <nav>
@@ -728,22 +1006,28 @@ export default function App() {
             <div>Smart City Analytics Platform</div>
             <div className="user-profile">
               <div className="avatar">AD</div>
-              <div><strong>Administrator</strong><br /><span>System Manager</span></div>
+              <div>
+                <strong>Administrator</strong>
+                <br />
+                <span>System Manager</span>
+              </div>
             </div>
           </div>
         </aside>
 
         <main className="main">
           <header className="topbar">
-            <div className="breadcrumb">Pages / <strong>{activePage}</strong></div>
+            <div className="breadcrumb">
+              Pages / <strong>{activePage}</strong>
+            </div>
             <div className="top-actions">
               <span className="date-label">Smart City Dashboard</span>
-              <button className="notification" aria-label="Notifications">♧</button>
+              <button className="notification" aria-label="Notifications">
+                ♧
+              </button>
             </div>
           </header>
-          <div className="main-content">
-            {pages[activePage]}
-          </div>
+          <div className="main-content">{pages[activePage]}</div>
         </main>
       </div>
     </>

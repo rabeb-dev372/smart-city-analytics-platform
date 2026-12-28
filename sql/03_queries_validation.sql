@@ -14,7 +14,7 @@ SELECT
 FROM mesure m
 JOIN capteur c ON c.uuid_capteur = m.uuid_capteur
 JOIN zone z    ON z.id_zone = c.id_zone
-WHERE m.date_mesure >= DATE '2026-12-18'
+WHERE m.date_mesure >= ((NOW() AT TIME ZONE 'Africa/Tunis')::date - INTERVAL '10 days')
 GROUP BY z.nom_zone, c.type_cap, m.unite
 ORDER BY z.nom_zone, c.type_cap;
 
@@ -65,17 +65,20 @@ ORDER BY economie_co2_totale DESC, v.imm;
 
 -- Q5 : Suivi de maintenance (nature, validation IA, coûts, techniciens intervenants)
 SELECT
-  i.nature,
-  i.validation_ia,
-  COUNT(DISTINCT i.id_inv)                AS nb_interventions,
-  COALESCE(SUM(i.cout), 0)                AS cout_total,
-  COALESCE(SUM(i.impact_co2), 0)          AS impact_co2_total,
-  STRING_AGG(DISTINCT (tech.prenom || ' ' || tech.nom), ', ') AS techniciens
-FROM intervention i
-LEFT JOIN intervenir iv ON iv.id_inv = i.id_inv
-LEFT JOIN technicien tech ON tech.id_tech = iv.id_tech
-GROUP BY i.nature, i.validation_ia
-ORDER BY i.nature, i.validation_ia DESC;
+    COUNT(DISTINCT i.id_inv)                                    AS nb_interventions_predictives,
+    COALESCE(SUM(i.impact_co2), 0)::NUMERIC(12, 4)              AS economie_co2_totale,
+    COALESCE(AVG(i.impact_co2), 0)::NUMERIC(12, 4)              AS economie_co2_moyenne,
+    COALESCE(SUM(i.cout), 0)::NUMERIC(12, 2)                    AS cout_total,
+    COALESCE(SUM(i.duree_min), 0)                               AS duree_totale_min,
+    COUNT(DISTINCT i.id_inv) FILTER (WHERE i.validation_ia)     AS nb_validees_ia,
+    STRING_AGG(DISTINCT (t.prenom || ' ' || t.nom), ', ')       AS techniciens
+FROM public.intervention i
+LEFT JOIN public.intervenir iv ON iv.id_inv = i.id_inv
+LEFT JOIN public.technicien t  ON t.id_tech = iv.id_tech
+WHERE i.nature = 'predictive'
+  AND i.statut = 'validee'
+  AND DATE_TRUNC('month', i.date_inv) = DATE_TRUNC('month', (NOW() AT TIME ZONE 'Africa/Tunis')::date);
+
 
 -- ============================================================================
 -- Analyse de performance (EXPLAIN ANALYZE + BUFFERS)
@@ -85,8 +88,8 @@ EXPLAIN (ANALYZE, BUFFERS)
 SELECT m.id_mesure, m.valeur, m.date_mesure
 FROM mesure m
 WHERE m.uuid_capteur = 'c0000000-0000-0000-0000-000000000001'
-  AND m.date_mesure >= DATE '2026-12-18'
-ORDER BY m.date_mesure DESC;
+  AND m.date_mesure >= ((NOW() AT TIME ZONE 'Africa/Tunis')::date - INTERVAL '10 days')
+  ORDER BY m.date_mesure DESC;
 
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT id_cit, nom, score
