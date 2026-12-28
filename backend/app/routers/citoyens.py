@@ -17,16 +17,20 @@ def citoyens_plus_engages(
                 pr.id_cit,
                 COUNT(DISTINCT pr.id_moyen) AS nb_moyens_mobilite,
                 STRING_AGG(DISTINCT pr.id_moyen, ', ' ORDER BY pr.id_moyen) AS moyens_preferes,
-                COALESCE(SUM(
-                    CASE LOWER(pr.id_moyen)
-                        WHEN 'velo' THEN 15
-                        WHEN 'marche' THEN 15
-                        WHEN 'transport_commun' THEN 10
-                        WHEN 'electrique' THEN 10
-                        WHEN 'hybride' THEN 5
-                        ELSE 0
-                    END
-                ), 0) AS bonus_mobilite
+                LEAST(
+                    COALESCE(SUM(
+                        CASE LOWER(pr.id_moyen)
+                            WHEN 'velo' THEN 15
+                            WHEN 'marche' THEN 15
+                            WHEN 'transport_commun' THEN 10
+                            WHEN 'bus' THEN 10
+                            WHEN 'electrique' THEN 10
+                            WHEN 'hybride' THEN 5
+                            ELSE 0
+                        END
+                    ), 0),
+                    30
+                ) AS bonus_mobilite
             FROM public.prefere pr
             GROUP BY pr.id_cit
         ),
@@ -36,6 +40,10 @@ def citoyens_plus_engages(
                 COUNT(DISTINCT p.id_cons) AS nb_consultations
             FROM public.participer p
             GROUP BY p.id_cit
+        ),
+        stats_consultations AS (
+            SELECT COUNT(*)::numeric AS total_consultations
+            FROM public.consultation
         )
         SELECT
             c.id_cit,
@@ -47,16 +55,25 @@ def citoyens_plus_engages(
             ms.moyens_preferes,
             ROUND(
                 (
-                    c.score
-                    + (COALESCE(cs.nb_consultations, 0) * 10)
-                    + COALESCE(ms.bonus_mobilite, 0)
-                )::NUMERIC,
+                    100.0 * (
+                        0.50 * (COALESCE(c.score, 0)::numeric / 100.0)
+                        + 0.30 * LEAST(
+                            COALESCE(cs.nb_consultations, 0)::numeric
+                            / NULLIF(sc.total_consultations, 0),
+                            1.0
+                        )
+                        + 0.20 * (
+                            LEAST(GREATEST(COALESCE(ms.bonus_mobilite, 0), 0), 30)::numeric / 30.0
+                        )
+                    )
+                )::numeric,
                 2
             ) AS indice_engagement
         FROM public.citoyen c
         LEFT JOIN public.zone z ON z.id_zone = c.id_zone
         LEFT JOIN consultations_score cs ON cs.id_cit = c.id_cit
         LEFT JOIN mobilite_score ms ON ms.id_cit = c.id_cit
+        CROSS JOIN stats_consultations sc
         ORDER BY indice_engagement DESC, c.score DESC, nb_consultations DESC, c.nom ASC
         LIMIT %(limite)s;
     """

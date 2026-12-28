@@ -14,7 +14,7 @@ SELECT
 FROM mesure m
 JOIN capteur c ON c.uuid_capteur = m.uuid_capteur
 JOIN zone z    ON z.id_zone = c.id_zone
-WHERE m.date_mesure >= DATE '2026-12-18'
+WHERE m.date_mesure >= ((NOW() AT TIME ZONE 'Africa/Tunis')::date - INTERVAL '10 days')
 GROUP BY z.nom_zone, c.type_cap, m.unite
 ORDER BY z.nom_zone, c.type_cap;
 
@@ -88,8 +88,8 @@ EXPLAIN (ANALYZE, BUFFERS)
 SELECT m.id_mesure, m.valeur, m.date_mesure
 FROM mesure m
 WHERE m.uuid_capteur = 'c0000000-0000-0000-0000-000000000001'
-  AND m.date_mesure >= DATE '2026-12-18'
-ORDER BY m.date_mesure DESC;
+  AND m.date_mesure >= ((NOW() AT TIME ZONE 'Africa/Tunis')::date - INTERVAL '10 days')
+  ORDER BY m.date_mesure DESC;
 
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT id_cit, nom, score
