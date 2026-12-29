@@ -4,13 +4,15 @@ import { SectionHeader } from "../components/SectionHeader.jsx";
 import {
   fmtNum,
   fmtShortId,
+  getZoneCoords,
+  niveauQualite,
   pollutionColor,
   SENSOR_TYPE_LABELS,
   STATUS_LABELS,
   statusColor,
 } from "../utils/format.js";
 
-export function CityMapPage({ capteurs = [], pollution = [], vehicules = [] }) {
+export function CityMapPage({ capteurs = [], pollution = [], vehicules = [], heures = 24 }) {
   const [typeFilter, setTypeFilter] = useState("ALL");
   const [statutFilter, setStatutFilter] = useState("ALL");
   const [showHeatmap, setShowHeatmap] = useState(true);
@@ -24,19 +26,29 @@ export function CityMapPage({ capteurs = [], pollution = [], vehicules = [] }) {
     return okType && okStatut && Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng));
   });
 
-  const heatPoints = pollution.filter(
-    (z) => Number.isFinite(Number(z.lat)) && Number.isFinite(Number(z.lng))
-  );
+  const heatPoints = pollution
+    .map((z) => {
+      const lat = Number(z.lat);
+      const lng = Number(z.lng);
+      const coords =
+        Number.isFinite(lat) && Number.isFinite(lng) ? [lat, lng] : getZoneCoords(z.nom_zone);
+      return {
+        ...z,
+        coords,
+        niveau_qualite: z.niveau_qualite || niveauQualite(z.moyenne_pollution),
+      };
+    })
+    .filter((z) => Array.isArray(z.coords));
 
   const activeVehicles = vehicules.filter(
-    (v) => Number.isFinite(Number(v.lat)) && Number.isFinite(Number(v.lng))
+    (v) => v.lat != null && v.lng != null && Number.isFinite(Number(v.lat)) && Number.isFinite(Number(v.lng))
   );
 
   return (
     <>
       <SectionHeader
         title="Carte interactive & Carte thermique de pollution"
-        description="Localisation réelle des capteurs (lat/lng PostgreSQL), couche thermique PM2.5 et suivi GPS de la flotte."
+        description={`Localisation réelle des capteurs (lat/lng PostgreSQL), couche thermique PM2.5 (${heures}h) et dernières positions GPS de la flotte.`}
       />
 
       <div className="panel">
@@ -94,62 +106,45 @@ export function CityMapPage({ capteurs = [], pollution = [], vehicules = [] }) {
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
 
-          {/* Couche thermique PM2.5 (cercles concentriques proportionnels à la concentration moyenne) */}
+          {/* Couche thermique PM2.5 */}
           {showHeatmap &&
             heatPoints.map((z) => {
               const color = pollutionColor(z.moyenne_pollution);
               const val = Number(z.moyenne_pollution) || 0;
-              const baseRadius = 700 + Math.min(val, 60) * 32;
-              return (
-                <Circle
-                  key={`heat-outer-${z.id_zone}`}
-                  center={[Number(z.lat), Number(z.lng)]}
-                  radius={baseRadius * 1.45}
-                  pathOptions={{
-                    color: "transparent",
-                    fillColor: color,
-                    fillOpacity: 0.14,
-                  }}
-                >
-                  <Popup>
-                    <strong>Zone thermique : {z.nom_zone}</strong>
-                    <br />
-                    PM2.5 moyen : {fmtNum(z.moyenne_pollution, 2)} {z.unite}
-                    <br />
-                    Pic : {fmtNum(z.pic_pollution, 2)} {z.unite}
-                    <br />
-                    Niveau : {z.niveau_qualite} ({z.nb_mesures} mesures)
-                  </Popup>
-                </Circle>
-              );
-            })}
-
-          {showHeatmap &&
-            heatPoints.map((z) => {
-              const color = pollutionColor(z.moyenne_pollution);
-              const val = Number(z.moyenne_pollution) || 0;
+              const outerRadius = (700 + Math.min(val, 60) * 32) * 1.45;
               const innerRadius = 420 + Math.min(val, 60) * 18;
               return (
-                <Circle
-                  key={`heat-inner-${z.id_zone}`}
-                  center={[Number(z.lat), Number(z.lng)]}
-                  radius={innerRadius}
-                  pathOptions={{
-                    color,
-                    weight: 1,
-                    fillColor: color,
-                    fillOpacity: 0.34,
-                  }}
-                />
+                <span key={`heat-${z.id_zone}`}>
+                  <Circle
+                    center={z.coords}
+                    radius={outerRadius}
+                    pathOptions={{ color: "transparent", fillColor: color, fillOpacity: 0.14 }}
+                  />
+                  <Circle
+                    center={z.coords}
+                    radius={innerRadius}
+                    pathOptions={{ color, weight: 1, fillColor: color, fillOpacity: 0.34 }}
+                  >
+                    <Popup>
+                      <strong>Zone thermique : {z.nom_zone}</strong>
+                      <br />
+                      PM2.5 moyen ({heures}h) : {fmtNum(z.moyenne_pollution, 2)} {z.unite}
+                      <br />
+                      Pic : {fmtNum(z.pic_pollution, 2)} {z.unite}
+                      <br />
+                      Niveau : {z.niveau_qualite} ({z.nb_mesures} mesures)
+                    </Popup>
+                  </Circle>
+                </span>
               );
             })}
 
-          {/* Capteurs réels */}
+          {/* Capteurs réels (public.capteur) */}
           {filteredCapteurs.map((c) => {
             const color = statusColor(c.statut);
             return (
               <CircleMarker
-                key={c.uuid_capteur}
+                key={c.uuid_capteur || c.id}
                 center={[Number(c.lat), Number(c.lng)]}
                 radius={7}
                 pathOptions={{ color: "#fff", weight: 1.5, fillColor: color, fillOpacity: 0.95 }}
@@ -159,22 +154,22 @@ export function CityMapPage({ capteurs = [], pollution = [], vehicules = [] }) {
                   <br />
                   Zone : {c.nom_zone}
                   <br />
-                  UUID : <span className="mono">{fmtShortId(c.uuid_capteur)}</span>
+                  UUID : <span className="mono">{fmtShortId(c.uuid_capteur || c.id)}</span>
                   <br />
                   Statut : {STATUS_LABELS[c.statut] || c.statut}
                   <br />
                   Dernière mesure :{" "}
                   {c.derniere_valeur != null
-                    ? `${fmtNum(c.derniere_valeur, 2)} ${c.unite}`
+                    ? `${fmtNum(c.derniere_valeur, 2)} ${c.unite || ""}`
                     : "Aucune"}
                   <br />
-                  Propriétaire : {c.proprietaire_nom}
+                  Propriétaire : {c.proprietaire_nom || "—"}
                 </Popup>
               </CircleMarker>
             );
           })}
 
-          {/* Véhicules municipaux */}
+          {/* Véhicules municipaux (public.vehicule + public.position) */}
           {showVehicles &&
             activeVehicles.map((v) => (
               <CircleMarker
@@ -203,16 +198,32 @@ export function CityMapPage({ capteurs = [], pollution = [], vehicules = [] }) {
 
         <div className="map-legend">
           <div className="legend-group">
-            <span className="legend-item"><span className="swatch" style={{ background: "#16a085" }} /> Capteur actif</span>
-            <span className="legend-item"><span className="swatch" style={{ background: "#e5a63a" }} /> Maintenance</span>
-            <span className="legend-item"><span className="swatch" style={{ background: "#d45c61" }} /> Hors service</span>
-            <span className="legend-item"><span className="swatch" style={{ background: "#2563eb" }} /> Véhicule autonome</span>
+            <span className="legend-item">
+              <span className="swatch" style={{ background: "#16a085" }} /> Capteur actif
+            </span>
+            <span className="legend-item">
+              <span className="swatch" style={{ background: "#e5a63a" }} /> Maintenance
+            </span>
+            <span className="legend-item">
+              <span className="swatch" style={{ background: "#d45c61" }} /> Hors service
+            </span>
+            <span className="legend-item">
+              <span className="swatch" style={{ background: "#2563eb" }} /> Véhicule autonome
+            </span>
           </div>
           <div className="legend-group">
-            <span className="legend-item"><span className="swatch" style={{ background: "#16a34a" }} /> ≤15</span>
-            <span className="legend-item"><span className="swatch" style={{ background: "#eab308" }} /> 15–25</span>
-            <span className="legend-item"><span className="swatch" style={{ background: "#f97316" }} /> 25–35</span>
-            <span className="legend-item"><span className="swatch" style={{ background: "#dc2626" }} /> &gt;35 µg/m³</span>
+            <span className="legend-item">
+              <span className="swatch" style={{ background: "#16a34a" }} /> ≤15
+            </span>
+            <span className="legend-item">
+              <span className="swatch" style={{ background: "#eab308" }} /> 15–25
+            </span>
+            <span className="legend-item">
+              <span className="swatch" style={{ background: "#f97316" }} /> 25–35
+            </span>
+            <span className="legend-item">
+              <span className="swatch" style={{ background: "#dc2626" }} /> &gt;35 µg/m³
+            </span>
           </div>
         </div>
       </div>

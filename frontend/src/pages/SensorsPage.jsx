@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { BarChart } from "../components/BarChart.jsx";
+import { MetricCard } from "../components/MetricCard.jsx";
 import { SectionHeader } from "../components/SectionHeader.jsx";
 import { TimeSeriesChart } from "../components/TimeSeriesChart.jsx";
 import { fetchMesuresSeries } from "../services/api.js";
 import {
+  availabilityColor,
   fmtNum,
   fmtShortId,
   SENSOR_TYPE_LABELS,
@@ -21,27 +24,29 @@ const CHART_COLORS = {
 
 const SENSOR_TYPES = Object.keys(CHART_COLORS);
 
-export function SensorsPage({ capteurs = [], disponibilite = [], heures = 24 }) {
+export function SensorsPage({
+  capteurs = [],
+  energieResume = null,
+  disponibilite = [],
+  heures = 24,
+  onChangeHeures,
+}) {
   const [selectedType, setSelectedType] = useState("qualite_air");
   const [series, setSeries] = useState({ items: [], unite: "" });
   const [loadingSeries, setLoadingSeries] = useState(false);
-  const [seriesError, setSeriesError] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
     setLoadingSeries(true);
-    setSeriesError(null);
 
-    fetchMesuresSeries(selectedType, heures)
+    fetchMesuresSeries(selectedType, Math.min(heures, 720))
       .then((res) => {
-        if (cancelled) return;
-        const items = Array.isArray(res?.items) ? res.items : [];
-        setSeries({ items, unite: res?.unite || "" });
+        if (!cancelled) {
+          setSeries({ items: Array.isArray(res?.items) ? res.items : [], unite: res?.unite || "" });
+        }
       })
-      .catch((err) => {
-        if (cancelled) return;
-        setSeries({ items: [], unite: "" });
-        setSeriesError(err?.message || "Série temporelle indisponible");
+      .catch(() => {
+        if (!cancelled) setSeries({ items: [], unite: "" });
       })
       .finally(() => {
         if (!cancelled) setLoadingSeries(false);
@@ -52,25 +57,83 @@ export function SensorsPage({ capteurs = [], disponibilite = [], heures = 24 }) 
     };
   }, [selectedType, heures]);
 
-  const filteredCapteurs = useMemo(
-    () => capteurs.filter((c) => (c.type_cap || "").toLowerCase() === selectedType),
-    [capteurs, selectedType]
-  );
+  const points = series.items.map((it) => {
+    const dt = it?.horodatage ? new Date(it.horodatage) : null;
+    const label =
+      dt && !Number.isNaN(dt.getTime())
+        ? `${String(dt.getHours()).padStart(2, "0")}:00`
+        : String(it?.horodatage || "").slice(11, 16);
+    return { label, value: it?.moyenne };
+  });
 
-  const activeColor = CHART_COLORS[selectedType] || "#12aeca";
+  const dispoBars = [...disponibilite]
+    .sort((a, b) => Number(b.taux_disponibilite_pct || 0) - Number(a.taux_disponibilite_pct || 0))
+    .map((z) => ({
+      label: z.nom_zone,
+      value: z.taux_disponibilite_pct,
+      color: availabilityColor(z.taux_disponibilite_pct),
+      sublabel: `${z.capteurs_actifs}/${z.total_parc_actif ?? z.total_capteurs} actifs`,
+    }));
+
+  const filteredCapteurs = capteurs.filter(
+    (c) => (c.type_cap || "").toLowerCase() === selectedType
+  );
 
   return (
     <>
       <SectionHeader
-        title="Capteurs & Télémétrie"
-        description="Suivi des séries de mesures par type de capteur et état du réseau."
+        title="Capteurs, Séries temporelles & Disponibilité (Q2)"
+        description="Mesures horaires agrégées (GET /capteurs/mesures), consommation énergétique et taux de disponibilité par arrondissement."
+        right={
+          <div className="toolbar">
+            {[12, 24, 48, 168].map((h) => (
+              <button
+                key={h}
+                type="button"
+                className={heures === h ? "chip active" : "chip"}
+                onClick={() => onChangeHeures?.(h)}
+              >
+                {h === 168 ? "7 jours" : `${h}h`}
+              </button>
+            ))}
+          </div>
+        }
       />
+
+      {energieResume && (
+        <div className="metrics-grid">
+          <MetricCard
+            icon="⌁"
+            title="Capteurs suivis"
+            value={String(capteurs.length)}
+            subtitle="Parc actif"
+          />
+          <MetricCard
+            icon="ϟ"
+            title="Compteurs énergie"
+            value={String(energieResume.smart_meters_count)}
+            subtitle="Type energie"
+          />
+          <MetricCard
+            icon="▤"
+            title="Énergie cumulée"
+            value={`${fmtNum(energieResume.total_kwh, 1)} ${energieResume.unite || "kWh"}`}
+            subtitle={`Fenêtre ${heures}h`}
+          />
+          <MetricCard
+            icon="▲"
+            title="Pic enregistré"
+            value={`${fmtNum(energieResume.peak_kw, 1)} ${energieResume.unite || "kWh"}`}
+            subtitle={`${energieResume.nb_mesures} mesure(s)`}
+          />
+        </div>
+      )}
 
       <div className="panel">
         <div className="panel-heading">
           <div>
-            <h3>Séries temporelles</h3>
-            <p>Fenêtre : {heures}h</p>
+            <h3>Série temporelle — {SENSOR_TYPE_LABELS[selectedType] || selectedType}</h3>
+            <p>Moyenne horaire sur les dernières {Math.min(heures, 720)} heures</p>
           </div>
           <div className="toolbar">
             {SENSOR_TYPES.map((type) => (
@@ -80,23 +143,18 @@ export function SensorsPage({ capteurs = [], disponibilite = [], heures = 24 }) 
                 className={selectedType === type ? "chip active" : "chip"}
                 onClick={() => setSelectedType(type)}
               >
-                {SENSOR_TYPE_LABELS?.[type] || type}
+                {SENSOR_TYPE_LABELS[type]}
               </button>
             ))}
           </div>
         </div>
-
         {loadingSeries ? (
-          <p className="muted">Chargement des mesures…</p>
-        ) : seriesError ? (
-          <p className="muted">Série indisponible ({seriesError}).</p>
-        ) : series.items.length === 0 ? (
-          <p className="muted">Aucune mesure disponible pour ce type.</p>
+          <div className="chart-empty">Chargement de la série temporelle…</div>
         ) : (
           <TimeSeriesChart
-            items={series.items}
+            points={points}
             unite={series.unite}
-            color={activeColor}
+            color={CHART_COLORS[selectedType] || "#12aeca"}
           />
         )}
       </div>
@@ -104,46 +162,60 @@ export function SensorsPage({ capteurs = [], disponibilite = [], heures = 24 }) 
       <div className="panel">
         <div className="panel-heading">
           <div>
-            <h3>Inventaire des capteurs ({filteredCapteurs.length})</h3>
-            <p>Disponibilité zones : {disponibilite.length} entrées</p>
+            <h3>Taux de disponibilité par arrondissement (Q2)</h3>
+            <p>Hors capteurs retirés du dénominateur</p>
+          </div>
+        </div>
+        <BarChart items={dispoBars} unit="%" maxValue={100} />
+      </div>
+
+      <div className="panel">
+        <div className="panel-heading">
+          <div>
+            <h3>Inventaire des capteurs — {SENSOR_TYPE_LABELS[selectedType]}</h3>
+            <p>{filteredCapteurs.length} capteur(s) de ce type</p>
           </div>
         </div>
         <div className="table-scroll">
           <table>
             <thead>
               <tr>
-                <th>ID</th>
-                <th>Type</th>
+                <th>UUID</th>
                 <th>Zone</th>
-                <th>Dernière valeur</th>
+                <th>Propriétaire</th>
+                <th>Coordonnées GPS</th>
+                <th>Dernière mesure</th>
                 <th>Statut</th>
               </tr>
             </thead>
             <tbody>
               {filteredCapteurs.length === 0 ? (
                 <tr>
-                  <td colSpan="5" className="empty-cell">
-                    Aucun capteur pour ce filtre.
+                  <td colSpan="6" className="empty-cell">
+                    Aucun capteur pour ce type.
                   </td>
                 </tr>
               ) : (
-                filteredCapteurs.map((c) => {
-                  const id = c.id ?? c.id_cap;
-                  const statut = c.statut || "";
-                  return (
-                    <tr key={id}>
-                      <td className="mono">{fmtShortId ? fmtShortId(id) : id}</td>
-                      <td>{SENSOR_TYPE_LABELS?.[c.type_cap] || c.type_cap || "—"}</td>
-                      <td>{c.nom_zone || c.id_zone || "—"}</td>
-                      <td>
-                        {c.derniere_valeur != null
-                          ? `${fmtNum(c.derniere_valeur, 1)} ${c.unite || ""}`.trim()
-                          : "—"}
-                      </td>
-                      <td>{STATUS_LABELS?.[statut] || statut || "—"}</td>
-                    </tr>
-                  );
-                })
+                filteredCapteurs.map((c) => (
+                  <tr key={c.uuid_capteur || c.id}>
+                    <td className="mono">{fmtShortId(c.uuid_capteur || c.id)}</td>
+                    <td className="strong-cell">{c.nom_zone}</td>
+                    <td>{c.proprietaire_nom || "—"}</td>
+                    <td className="mono">
+                      {fmtNum(c.lat, 4)}, {fmtNum(c.lng, 4)}
+                    </td>
+                    <td>
+                      {c.derniere_valeur != null
+                        ? `${fmtNum(c.derniere_valeur, 2)} ${c.unite || ""}`
+                        : "—"}
+                    </td>
+                    <td>
+                      <span className={`status-pill ${c.statut}`}>
+                        {STATUS_LABELS[c.statut] || c.statut}
+                      </span>
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>

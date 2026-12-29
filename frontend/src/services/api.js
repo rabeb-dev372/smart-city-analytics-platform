@@ -1,35 +1,48 @@
-const API_BASE = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+const DEFAULT_API_BASE = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+const STORAGE_KEY_API = "neosousse_api_url";
+
+export function getDefaultApiBase() {
+  return DEFAULT_API_BASE;
+}
 
 export function getApiBase() {
-  return API_BASE;
-}
-
-function normalizeList(payload) {
-  if (Array.isArray(payload)) {
-    return { items: payload, count: payload.length };
-  }
-  if (Array.isArray(payload?.items)) {
-    return payload;
-  }
-  if (Array.isArray(payload?.data)) {
-    return { ...payload, items: payload.data };
-  }
-  return { items: [], count: 0 };
-}
-
-async function apiGet(path, { fallback = null } = {}) {
   try {
-    const res = await fetch(`${API_BASE}${path}`);
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} sur${path}`);
-    }
-    return await res.json();
-  } catch (err) {
-    if (fallback !== null) {
-      return typeof fallback === "function" ? fallback(err) : fallback;
-    }
-    throw err;
+    const saved = localStorage.getItem(STORAGE_KEY_API);
+    if (saved && saved.trim()) return saved.trim().replace(/\/+$/, "");
+  } catch {
+    // localStorage indisponible
   }
+  return DEFAULT_API_BASE;
+}
+
+export function setApiBase(url) {
+  try {
+    const clean = String(url ?? "").trim().replace(/\/+$/, "");
+    if (!clean) {
+      localStorage.removeItem(STORAGE_KEY_API);
+    } else {
+      localStorage.setItem(STORAGE_KEY_API, clean);
+    }
+  } catch {
+    // localStorage indisponible
+  }
+}
+
+async function apiGet(path) {
+  const res = await fetch(`${getApiBase()}${path}`, {
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) {
+    let detail = "";
+    try {
+      const payload = await res.json();
+      detail = payload?.detail ? ` — ${payload.detail}` : "";
+    } catch {
+      // ignorer
+    }
+    throw new Error(`HTTP ${res.status} sur ${path}${detail}`);
+  }
+  return res.json();
 }
 
 export function fetchHealth() {
@@ -37,43 +50,70 @@ export function fetchHealth() {
 }
 
 export function fetchZones() {
-  return apiGet("/zones").then(normalizeList);
+  return apiGet("/zones");
+}
+
+export function fetchZonesDisponibilite(fraicheurHeures = 24) {
+  const h = Math.max(1, Math.min(8760, Math.round(Number(fraicheurHeures) || 24)));
+  return apiGet(`/zones/disponibilite?fraicheur_heures=${h}`);
+}
+
+export function fetchZonesPollution(heures = 24, limite = 50, unite = null) {
+  const h = Math.max(1, Math.min(8760, Math.round(Number(heures) || 24)));
+  const lim = Math.max(1, Math.min(50, Math.round(Number(limite) || 50)));
+  const q = new URLSearchParams({ heures: String(h), limite: String(lim) });
+  if (unite) q.set("unite", String(unite));
+  return apiGet(`/zones/pollution?${q.toString()}`);
+}
+
+export function fetchCapteurs({ typeCap, statut, zoneId, inclureRetires = false, limite = 200 } = {}) {
+  const q = new URLSearchParams({ limite: String(limite) });
+  if (typeCap) q.set("type_cap", typeCap);
+  if (statut) q.set("statut", statut);
+  if (zoneId) q.set("zone_id", zoneId);
+  if (inclureRetires) q.set("inclure_retires", "true");
+  return apiGet(`/capteurs?${q.toString()}`);
+}
+
+export function fetchEnergieResume(heures = 24) {
+  const h = Math.max(1, Math.min(720, Math.round(Number(heures) || 24)));
+  return apiGet(`/capteurs/energie/resume?heures=${h}`);
+}
+
+export function fetchMesuresSeries(typeCap = "qualite_air", heures = 24, idZone = "") {
+  const h = Math.max(1, Math.min(720, Math.round(Number(heures) || 24)));
+  const q = new URLSearchParams({ type_cap: typeCap, heures: String(h) });
+  if (idZone) q.set("id_zone", idZone);
+  return apiGet(`/capteurs/mesures?${q.toString()}`);
 }
 
 export function fetchEngagementCarbone(limite = 20) {
-  return apiGet(`/citoyens/engagement-carbone?limite=${encodeURIComponent(limite)}`).then( (payload) => ({ ...normalizeList(payload), methode: payload?.methode \vert{}\vert{} "", }) ); }  export function fetchCapteurs(limite = 200, extraParams = {}) { const params = new URLSearchParams({ limite: String(limite) }); Object.entries(extraParams).forEach(([key, value]) => { if (value !== undefined && value !== null && value !== "") { params.set(key, String(value)); } }); return apiGet(`/capteurs?${params.toString()}`).then(normalizeList);
+  const lim = Math.max(1, Math.min(100, Math.round(Number(limite) || 20)));
+  return apiGet(`/citoyens/engagement-carbone?limite=${lim}`);
 }
 
-export function fetchOverviewKpis() {
-  return apiGet("/analytics/kpis", { fallback: null });
+export function fetchInterventions({ nature, statut, limite = 100 } = {}) {
+  const q = new URLSearchParams({ limite: String(limite) });
+  if (nature) q.set("nature", nature);
+  if (statut) q.set("statut", statut);
+  return apiGet(`/interventions?${q.toString()}`);
 }
 
-export function fetchZonesDisponibilite(heures = 24) {
-  return apiGet(`/zones/disponibilite?heures=${encodeURIComponent(heures)}`, { fallback: { items: [] }, }).then(normalizeList); }  export function fetchZonesPollution(heures = 24, limite = 20) { const params = new URLSearchParams({ heures: String(heures), limite: String(limite), }); return apiGet(`/zones/pollution?${params.toString()}`, {
-    fallback: { items: [] },
-  }).then(normalizeList);
+export function fetchInterventionsPredictivesMois(inclureEnCours = false) {
+  return apiGet(
+    `/interventions/predictives/mois?inclure_en_cours=${inclureEnCours ? "true" : "false"}`
+  );
 }
 
-export function fetchMesuresSeries(typeCap = "qualite_air", heures = 24) {
-  const params = new URLSearchParams({
-    type_cap: String(typeCap),
-    heures: String(heures),
-  });
-  return apiGet(`/capteurs/mesures?${params.toString()}`, { fallback: { items: [], unite: "" }, }).then((payload) => ({ ...normalizeList(payload), unite: payload?.unite \vert{}\vert{} "", })); }  export function fetchInterventions({ limite = 50, statut, priorite } = {}) { const params = new URLSearchParams({ limite: String(limite) }); if (statut) params.set("statut", String(statut)); if (priorite) params.set("priorite", String(priorite)); return apiGet(`/interventions?${params.toString()}`, {
-    fallback: { items: [] },
-  }).then(normalizeList);
+export function fetchTopTrajetsCo2(limite = 20, filtreAutonome = false) {
+  const lim = Math.max(1, Math.min(100, Math.round(Number(limite) || 20)));
+  return apiGet(
+    `/trajets/autonomes/top-co2?limite=${lim}&filtre_autonome=${filtreAutonome ? "true" : "false"}`
+  );
 }
 
-export function fetchInterventionsPredictivesMois(refresh = false) {
-  const params = new URLSearchParams({ refresh: String(Boolean(refresh)) });
-  return apiGet(`/interventions/predictives-mois?${params.toString()}`, { fallback: { summary: null }, }); }  export function fetchTopTrajetsCo2(limite = 15, onlyActive = true) { const params = new URLSearchParams({ limite: String(limite), only_active: String(Boolean(onlyActive)), }); return apiGet(`/trajets/top-co2?${params.toString()}`, {
-    fallback: { items: [] },
-  }).then(normalizeList);
-}
-
-export function fetchVehicules(onlyActive = false) {
-  const params = new URLSearchParams({ only_active: String(Boolean(onlyActive)) });
-  return apiGet(`/vehicules?${params.toString()}`, { fallback: { items: [] }, }).then(normalizeList); }  export function fetchRapportAir(heures = 24) { return apiGet(`/rapports/air?heures=${encodeURIComponent(heures)}`, {
-    fallback: { items: [] },
-  }).then(normalizeList);
+export function fetchVehicules(autonomeSeulement = false) {
+  return apiGet(
+    `/trajets/vehicules?autonome_seulement=${autonomeSeulement ? "true" : "false"}`
+  );
 }

@@ -2,6 +2,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 import psycopg
 from psycopg.rows import dict_row
+from app.config import settings
 from app.db import get_conn
 
 router = APIRouter(prefix="/zones", tags=["zones"])
@@ -10,9 +11,16 @@ router = APIRouter(prefix="/zones", tags=["zones"])
 @router.get("")
 def list_zones(conn: psycopg.Connection = Depends(get_conn)):
     sql = """
-        SELECT id_zone, nom_zone
-        FROM public.zone
-        ORDER BY nom_zone;
+        SELECT
+            z.id_zone,
+            z.nom_zone,
+            COUNT(c.uuid_capteur) FILTER (WHERE c.statut <> 'retire') AS nb_capteurs,
+            ROUND(AVG(c.lat)::NUMERIC, 6) AS lat,
+            ROUND(AVG(c.lng)::NUMERIC, 6) AS lng
+        FROM public.zone z
+        LEFT JOIN public.capteur c ON c.id_zone = z.id_zone
+        GROUP BY z.id_zone, z.nom_zone
+        ORDER BY z.nom_zone;
     """
     try:
         with conn.cursor(row_factory=dict_row) as cur:
@@ -32,7 +40,7 @@ def disponibilite_capteurs_par_zone(
         WITH derniere_mesure AS (
             SELECT
                 m.uuid_capteur,
-                MAX((m.date_mesure + m.heure_mesure)::timestamp AT TIME ZONE 'Africa/Tunis') AS derniere_obs
+                MAX((m.date_mesure + m.heure_mesure)::timestamp AT TIME ZONE %(tz)s) AS derniere_obs
             FROM public.mesure m
             GROUP BY m.uuid_capteur
         ),
@@ -41,11 +49,13 @@ def disponibilite_capteurs_par_zone(
             FROM public.intervention i
             WHERE LOWER(i.nature) IN ('corrective', 'curative')
               AND (i.statut <> 'validee' OR i.validee_le IS NULL)
+              AND i.statut <> 'annulee'
         )
         SELECT
             z.id_zone,
             z.nom_zone,
             COUNT(c.uuid_capteur) AS total_capteurs,
+            COUNT(c.uuid_capteur) FILTER (WHERE c.statut <> 'retire') AS total_parc_actif,
             COUNT(c.uuid_capteur) FILTER (
                 WHERE c.statut = 'actif'
                   AND ib.uuid_capteur IS NULL
@@ -60,29 +70,29 @@ def disponibilite_capteurs_par_zone(
             COUNT(c.uuid_capteur) FILTER (
                 WHERE c.statut = 'retire'
             ) AS capteurs_retires,
-            CASE
-                WHEN COUNT(c.uuid_capteur) = 0 THEN 0.00::NUMERIC(5, 2)
-                ELSE ROUND(
+            COALESCE(
+                ROUND(
                     (
                         100.0 * COUNT(c.uuid_capteur) FILTER (
                             WHERE c.statut = 'actif'
                               AND ib.uuid_capteur IS NULL
                               AND dm.derniere_obs >= (NOW() - make_interval(hours => %(fraicheur_heures)s))
-                        ) / COUNT(c.uuid_capteur)
+                        ) / NULLIF(COUNT(c.uuid_capteur) FILTER (WHERE c.statut <> 'retire'), 0)
                     )::NUMERIC,
                     2
-                )::NUMERIC(5, 2)
-            END AS taux_disponibilite_pct
+                ),
+                0.00
+            )::NUMERIC(5, 2) AS taux_disponibilite_pct
         FROM public.zone z
         LEFT JOIN public.capteur c ON c.id_zone = z.id_zone
         LEFT JOIN intervention_bloquante ib ON ib.uuid_capteur = c.uuid_capteur
         LEFT JOIN derniere_mesure dm ON dm.uuid_capteur = c.uuid_capteur
         GROUP BY z.id_zone, z.nom_zone
-        ORDER BY z.nom_zone;
+        ORDER BY taux_disponibilite_pct DESC, z.nom_zone ASC;
     """
     try:
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(sql, {"fraicheur_heures": fraicheur_heures})
+            cur.execute(sql, {"fraicheur_heures": fraicheur_heures, "tz": settings.app_timezone})
             rows = cur.fetchall()
     except psycopg.Error as exc:
         raise HTTPException(status_code=500, detail="Erreur SQL Q2") from exc
@@ -96,7 +106,7 @@ def disponibilite_capteurs_par_zone(
 @router.get("/pollution")
 def zones_plus_polluees(
     heures: int = Query(default=24, ge=1, le=8760),
-    limite: int = Query(default=5, ge=1, le=50),
+    limite: int = Query(default=20, ge=1, le=50),
     unite: str | None = Query(default=None, description="Optionnel, ex. µg/m3"),
     conn: psycopg.Connection = Depends(get_conn),
 ):
@@ -106,6 +116,7 @@ def zones_plus_polluees(
             FROM public.intervention i
             WHERE LOWER(i.nature) IN ('corrective', 'curative')
               AND (i.statut <> 'validee' OR i.validee_le IS NULL)
+              AND i.statut <> 'annulee'
         ),
         mesures_filtrees AS (
             SELECT
@@ -113,6 +124,8 @@ def zones_plus_polluees(
                 z.nom_zone,
                 c.uuid_capteur,
                 c.statut AS statut_capteur,
+                c.lat,
+                c.lng,
                 m.valeur,
                 m.unite,
                 (ib.uuid_capteur IS NOT NULL) AS has_inv_bloquante
@@ -124,26 +137,44 @@ def zones_plus_polluees(
               ON m.uuid_capteur = c.uuid_capteur
             LEFT JOIN intervention_bloquante ib
               ON ib.uuid_capteur = c.uuid_capteur
-            WHERE (m.date_mesure + m.heure_mesure) AT TIME ZONE 'Africa/Tunis'
+            WHERE ((m.date_mesure + m.heure_mesure)::timestamp AT TIME ZONE %(tz)s)
                   >= (NOW() - make_interval(hours => %(heures)s))
               AND (%(unite)s::text IS NULL OR m.unite = %(unite)s::text)
         )
         SELECT
             id_zone,
             nom_zone,
+            unite,
             ROUND(AVG(valeur)::NUMERIC, 2) AS moyenne_pollution,
+            ROUND(MIN(valeur)::NUMERIC, 2) AS min_pollution,
             ROUND(MAX(valeur)::NUMERIC, 2) AS pic_pollution,
-            MIN(unite) AS unite,
             COUNT(*) AS nb_mesures,
-            BOOL_OR(statut_capteur <> 'actif' OR has_inv_bloquante) AS alerte_qualite_donnee
+            COUNT(DISTINCT uuid_capteur) AS nb_capteurs,
+            ROUND(AVG(lat)::NUMERIC, 6) AS lat,
+            ROUND(AVG(lng)::NUMERIC, 6) AS lng,
+            BOOL_OR(statut_capteur <> 'actif' OR has_inv_bloquante) AS alerte_qualite_donnee,
+            CASE
+                WHEN AVG(valeur) <= 15 THEN 'Bon'
+                WHEN AVG(valeur) <= 25 THEN 'Modéré'
+                WHEN AVG(valeur) <= 35 THEN 'Dégradé'
+                ELSE 'Alerte'
+            END AS niveau_qualite
         FROM mesures_filtrees
-        GROUP BY id_zone, nom_zone
+        GROUP BY id_zone, nom_zone, unite
         ORDER BY moyenne_pollution DESC, pic_pollution DESC, nom_zone ASC
         LIMIT %(limite)s;
     """
     try:
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(sql, {"heures": heures, "limite": limite, "unite": unite})
+            cur.execute(
+                sql,
+                {
+                    "heures": heures,
+                    "limite": limite,
+                    "unite": unite,
+                    "tz": settings.app_timezone,
+                },
+            )
             rows = cur.fetchall()
     except psycopg.Error as exc:
         raise HTTPException(

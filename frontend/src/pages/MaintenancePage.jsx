@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
+import { BarChart } from "../components/BarChart.jsx";
 import { MetricCard } from "../components/MetricCard.jsx";
 import { SectionHeader } from "../components/SectionHeader.jsx";
-import {
-  fetchInterventions,
-  fetchInterventionsPredictivesMois,
-} from "../services/api.js";
+import { fetchInterventions } from "../services/api.js";
 import {
   fmtNum,
   NATURE_LABELS,
@@ -12,29 +10,40 @@ import {
   STATUS_LABELS,
 } from "../utils/format.js";
 
-export function MaintenancePage({ initialPredictives = null, initialList = [] }) {
+export function MaintenancePage({
+  predictivesValidees = null,
+  predictivesInclEnCours = null,
+  initialList = [],
+}) {
   const [inclureEnCours, setInclureEnCours] = useState(false);
-  const [predictives, setPredictives] = useState(initialPredictives);
   const [items, setItems] = useState(initialList);
   const [natureFilter, setNatureFilter] = useState("ALL");
-
-  useEffect(() => {
-    setPredictives(initialPredictives);
-  }, [initialPredictives]);
 
   useEffect(() => {
     setItems(initialList);
   }, [initialList]);
 
-  const handleToggle = async (checked) => {
-    setInclureEnCours(checked);
-    try {
-      const res = await fetchInterventionsPredictivesMois(checked);
-      setPredictives(res.summary);
-    } catch {
-      // garder l'état précédent
-    }
-  };
+  const active = inclureEnCours ? predictivesInclEnCours : predictivesValidees;
+  const val = predictivesValidees;
+  const all = predictivesInclEnCours;
+
+  const comparisonBars =
+    val && all
+      ? [
+          {
+            label: "Validées uniquement",
+            value: Number(val.economie_co2_totale || 0),
+            color: "#16a085",
+            sublabel: `${val.nb_interventions} int. · ${fmtNum(val.cout_total, 2)} TND`,
+          },
+          {
+            label: "Validées + En cours",
+            value: Number(all.economie_co2_totale || 0),
+            color: "#12aeca",
+            sublabel: `${all.nb_interventions} int. · ${fmtNum(all.cout_total, 2)} TND`,
+          },
+        ]
+      : [];
 
   const handleNatureChange = async (value) => {
     setNatureFilter(value);
@@ -43,7 +52,7 @@ export function MaintenancePage({ initialPredictives = null, initialList = [] })
         nature: value === "ALL" ? undefined : value,
         limite: 100,
       });
-      setItems(res.items || []);
+      setItems(Array.isArray(res?.items) ? res.items : []);
     } catch {
       // garder l'état précédent
     }
@@ -53,13 +62,13 @@ export function MaintenancePage({ initialPredictives = null, initialList = [] })
     <>
       <SectionHeader
         title="Maintenance & Interventions IA (Q4)"
-        description="Suivi des interventions prédictives, validation IA et contrôle des binômes intervenant/valideur distincts."
+        description="Bilan mensuel prédictif et historique complet avec binômes intervenant/valideur issus de PostgreSQL."
         right={
           <label className="toggle-inline">
             <input
               type="checkbox"
               checked={inclureEnCours}
-              onChange={(e) => handleToggle(e.target.checked)}
+              onChange={(e) => setInclureEnCours(e.target.checked)}
             />
             Inclure les interventions en cours
           </label>
@@ -70,40 +79,52 @@ export function MaintenancePage({ initialPredictives = null, initialList = [] })
         <MetricCard
           icon="⚒"
           title="Interventions prédictives"
-          value={predictives ? String(predictives.nb_interventions) : "—"}
-          change={predictives ? `Mois : ${predictives.mois}` : "En attente API"}
-          subtitle="Q4"
+          value={active ? String(active.nb_interventions) : "—"}
+          change={active ? `Mois : ${active.mois}` : "En attente API"}
+          subtitle={inclureEnCours ? "Validées + en cours" : "Validées"}
         />
         <MetricCard
           icon="☘"
           title="Économie CO₂ totale"
-          value={predictives ? `${fmtNum(predictives.economie_co2_totale, 2)} kg` : "—"}
-          change={predictives ? `Moy. ${fmtNum(predictives.economie_co2_moyenne, 2)} kg / int.` : ""}
+          value={active ? `${fmtNum(active.economie_co2_totale, 2)} kg` : "—"}
+          change={active ? `Moy. ${fmtNum(active.economie_co2_moyenne, 2)} kg / int.` : ""}
           positive
           subtitle="Impact"
         />
         <MetricCard
           icon="◷"
           title="Coût cumulé"
-          value={predictives ? `${fmtNum(predictives.cout_total, 2)} TND` : "—"}
-          change={predictives ? `${predictives.duree_totale_min} min totales` : ""}
+          value={active ? `${fmtNum(active.cout_total, 2)} TND` : "—"}
+          change={active ? `${active.duree_totale_min} min totales` : ""}
           subtitle="Budget"
         />
         <MetricCard
           icon="✦"
           title="Validées par l'IA"
-          value={predictives ? String(predictives.nb_validation_ia) : "—"}
-          change="Supervision IA active"
+          value={active ? String(active.nb_validation_ia) : "—"}
+          change="Supervision IA"
           positive
           subtitle="Validation"
         />
       </div>
 
+      {comparisonBars.length > 0 && (
+        <div className="panel">
+          <div className="panel-heading">
+            <div>
+              <h3>Comparaison impact CO₂ (Validées vs Validées + En cours)</h3>
+              <p>GET /interventions/predictives/mois</p>
+            </div>
+          </div>
+          <BarChart items={comparisonBars} unit="kg CO₂" />
+        </div>
+      )}
+
       <div className="panel">
         <div className="panel-heading">
           <div>
-            <h3>Historique des interventions</h3>
-            <p>Chaque intervention validée garantit 1 intervenant et 1 valideur distincts (trigger PostgreSQL).</p>
+            <h3>Historique détaillé des interventions</h3>
+            <p>GET /interventions — intervenants et valideurs issus des tables intervenir / valider</p>
           </div>
           <div className="toolbar">
             <select value={natureFilter} onChange={(e) => handleNatureChange(e.target.value)}>
@@ -132,7 +153,9 @@ export function MaintenancePage({ initialPredictives = null, initialList = [] })
             <tbody>
               {items.length === 0 ? (
                 <tr>
-                  <td colSpan="9" className="empty-cell">Aucune intervention trouvée.</td>
+                  <td colSpan="9" className="empty-cell">
+                    Aucune intervention trouvée.
+                  </td>
                 </tr>
               ) : (
                 items.map((it) => (
@@ -140,7 +163,7 @@ export function MaintenancePage({ initialPredictives = null, initialList = [] })
                     <td className="mono">{it.date_inv}</td>
                     <td>
                       <strong className="strong-cell">{it.nom_zone}</strong>
-                      <div className="muted-note">{SENSOR_TYPE_LABELS[it.type_cap] || it.type_cap}</div>
+                      <div className="sub-meta">{SENSOR_TYPE_LABELS[it.type_cap] || it.type_cap}</div>
                     </td>
                     <td>{NATURE_LABELS[it.nature] || it.nature}</td>
                     <td>{fmtNum(it.cout, 2)}</td>
