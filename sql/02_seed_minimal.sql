@@ -17,7 +17,7 @@ INSERT INTO proprietaire (id_prop, nom, type_prop, email, telephone, address) VA
 ON CONFLICT (id_prop) DO NOTHING;
 
 INSERT INTO type_capteur (type_cap) VALUES
-  ('qualite_air'), ('temperature'), ('bruit')
+  ('qualite_air'), ('temperature'), ('bruit'),('energie')
 ON CONFLICT (type_cap) DO NOTHING;
 
 INSERT INTO capteur (uuid_capteur, statut, lng, lat, date_inst, id_prop, type_cap, id_zone) VALUES
@@ -36,7 +36,9 @@ INSERT INTO capteur (uuid_capteur, statut, lng, lat, date_inst, id_prop, type_ca
   ('c0000000-0000-0000-0000-000000000007', 'hors_ligne', 10.565300, 35.871100, '2026-05-20',
    'b0000000-0000-0000-0000-000000000001', 'qualite_air', 'a0000000-0000-0000-0000-000000000007'),
   ('c0000000-0000-0000-0000-000000000008', 'actif', 10.535000, 35.870000, '2026-06-11',
-   'b0000000-0000-0000-0000-000000000002', 'temperature', 'a0000000-0000-0000-0000-000000000008')
+   'b0000000-0000-0000-0000-000000000002', 'temperature', 'a0000000-0000-0000-0000-000000000008'),
+  ('c0000000-0000-0000-0000-000000000009', 'actif', 10.635000, 35.828000, '2026-06-15',
+   'b0000000-0000-0000-0000-000000000001', 'energie', 'a0000000-0000-0000-0000-000000000001')
 ON CONFLICT (uuid_capteur) DO NOTHING;
 
 INSERT INTO mesure (date_mesure, heure_mesure, valeur, unite, uuid_capteur)
@@ -65,7 +67,28 @@ FROM (VALUES
   -- Fraîche sur c0000000-...-0003 (en maintenance + intervention corrective)
   ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis')::date,
    ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '1 hour')::time,
-   65.0::numeric, 'dB', 'c0000000-0000-0000-0000-000000000003'::uuid)
+   65.0::numeric, 'dB', 'c0000000-0000-0000-0000-000000000003'::uuid),
+  (((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '36 hours')::date,
+   ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '36 hours')::time,
+   14.2::numeric, 'kWh', 'c0000000-0000-0000-0000-000000000009'::uuid),
+  (((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '30 hours')::date,
+   ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '30 hours')::time,
+   16.8::numeric, 'kWh', 'c0000000-0000-0000-0000-000000000009'::uuid),
+  (((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '24 hours')::date,
+   ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '24 hours')::time,
+   19.5::numeric, 'kWh', 'c0000000-0000-0000-0000-000000000009'::uuid),
+  (((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '18 hours')::date,
+   ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '18 hours')::time,
+   22.1::numeric, 'kWh', 'c0000000-0000-0000-0000-000000000009'::uuid),
+  (((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '12 hours')::date,
+   ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '12 hours')::time,
+   18.4::numeric, 'kWh', 'c0000000-0000-0000-0000-000000000009'::uuid),
+  (((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '6 hours')::date,
+   ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '6 hours')::time,
+   15.6::numeric, 'kWh', 'c0000000-0000-0000-0000-000000000009'::uuid),
+  ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis')::date,
+   ((CURRENT_TIMESTAMP AT TIME ZONE 'Africa/Tunis') - INTERVAL '2 hours')::time,
+   17.3::numeric, 'kWh', 'c0000000-0000-0000-0000-000000000009'::uuid)
 ) AS v(date_mesure, heure_mesure, valeur, unite, uuid_capteur)
 WHERE NOT EXISTS (
   SELECT 1 FROM mesure m

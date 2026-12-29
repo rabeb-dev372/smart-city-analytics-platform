@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { Circle, CircleMarker, MapContainer, Popup, TileLayer } from "react-leaflet";
+import {
+  Circle,
+  CircleMarker,
+  LayerGroup,
+  MapContainer,
+  Popup,
+  TileLayer,
+} from "react-leaflet";
 import { SectionHeader } from "../components/SectionHeader.jsx";
 import {
   fmtNum,
@@ -12,7 +19,12 @@ import {
   statusColor,
 } from "../utils/format.js";
 
-export function CityMapPage({ capteurs = [], pollution = [], vehicules = [], heures = 24 }) {
+export function CityMapPage({
+  capteurs = [],
+  pollution = [],
+  vehicules = [],
+  heures = 48,
+}) {
   const [typeFilter, setTypeFilter] = useState("ALL");
   const [statutFilter, setStatutFilter] = useState("ALL");
   const [showHeatmap, setShowHeatmap] = useState(true);
@@ -23,7 +35,12 @@ export function CityMapPage({ capteurs = [], pollution = [], vehicules = [], heu
   const filteredCapteurs = capteurs.filter((c) => {
     const okType = typeFilter === "ALL" || c.type_cap === typeFilter;
     const okStatut = statutFilter === "ALL" || c.statut === statutFilter;
-    return okType && okStatut && Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng));
+    return (
+      okType &&
+      okStatut &&
+      Number.isFinite(Number(c.lat)) &&
+      Number.isFinite(Number(c.lng))
+    );
   });
 
   const heatPoints = pollution
@@ -31,17 +48,24 @@ export function CityMapPage({ capteurs = [], pollution = [], vehicules = [], heu
       const lat = Number(z.lat);
       const lng = Number(z.lng);
       const coords =
-        Number.isFinite(lat) && Number.isFinite(lng) ? [lat, lng] : getZoneCoords(z.nom_zone);
+        Number.isFinite(lat) && Number.isFinite(lng)
+          ? [lat, lng]
+          : getZoneCoords(z.nom_zone);
       return {
         ...z,
         coords,
-        niveau_qualite: z.niveau_qualite || niveauQualite(z.moyenne_pollution),
+        niveau_qualite:
+          z.niveau_qualite || niveauQualite(z.moyenne_pollution),
       };
     })
     .filter((z) => Array.isArray(z.coords));
 
   const activeVehicles = vehicules.filter(
-    (v) => v.lat != null && v.lng != null && Number.isFinite(Number(v.lat)) && Number.isFinite(Number(v.lng))
+    (v) =>
+      v.lat != null &&
+      v.lng != null &&
+      Number.isFinite(Number(v.lat)) &&
+      Number.isFinite(Number(v.lng))
   );
 
   return (
@@ -54,7 +78,10 @@ export function CityMapPage({ capteurs = [], pollution = [], vehicules = [], heu
       <div className="panel">
         <div className="panel-heading">
           <div className="toolbar">
-            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+            >
               <option value="ALL">Tous les types</option>
               {types.map((t) => (
                 <option key={t} value={t}>
@@ -63,7 +90,10 @@ export function CityMapPage({ capteurs = [], pollution = [], vehicules = [], heu
               ))}
             </select>
 
-            <select value={statutFilter} onChange={(e) => setStatutFilter(e.target.value)}>
+            <select
+              value={statutFilter}
+              onChange={(e) => setStatutFilter(e.target.value)}
+            >
               <option value="ALL">Tous les statuts</option>
               <option value="actif">Actif</option>
               <option value="maintenance">Maintenance</option>
@@ -89,7 +119,8 @@ export function CityMapPage({ capteurs = [], pollution = [], vehicules = [], heu
             </label>
           </div>
           <span className="period-label">
-            {filteredCapteurs.length} capteur(s) · {activeVehicles.length} véhicule(s)
+            {filteredCapteurs.length} capteur(s) · {activeVehicles.length}{" "}
+            véhicule(s)
           </span>
         </div>
 
@@ -99,7 +130,12 @@ export function CityMapPage({ capteurs = [], pollution = [], vehicules = [], heu
           minZoom={10}
           maxZoom={18}
           scrollWheelZoom
-          style={{ height: "520px", width: "100%", borderRadius: "10px", zIndex: 1 }}
+          style={{
+            height: "520px",
+            width: "100%",
+            borderRadius: "10px",
+            zIndex: 1,
+          }}
         >
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
@@ -113,29 +149,45 @@ export function CityMapPage({ capteurs = [], pollution = [], vehicules = [], heu
               const val = Number(z.moyenne_pollution) || 0;
               const outerRadius = (700 + Math.min(val, 60) * 32) * 1.45;
               const innerRadius = 420 + Math.min(val, 60) * 18;
+              const popupContent = (
+                <Popup>
+                  <strong>Zone thermique : {z.nom_zone}</strong>
+                  <br />
+                  PM2.5 moyen ({heures}h) : {fmtNum(z.moyenne_pollution, 2)}{" "}
+                  {z.unite || ""}
+                  <br />
+                  Pic : {fmtNum(z.pic_pollution, 2)} {z.unite || ""}
+                  <br />
+                  Niveau : {z.niveau_qualite} ({z.nb_mesures} mesures)
+                </Popup>
+              );
+
               return (
-                <span key={`heat-${z.id_zone}`}>
+                <LayerGroup key={`heat-${z.id_zone}`}>
                   <Circle
                     center={z.coords}
                     radius={outerRadius}
-                    pathOptions={{ color: "transparent", fillColor: color, fillOpacity: 0.14 }}
-                  />
+                    pathOptions={{
+                      color: "transparent",
+                      fillColor: color,
+                      fillOpacity: 0.14,
+                    }}
+                  >
+                    {popupContent}
+                  </Circle>
                   <Circle
                     center={z.coords}
                     radius={innerRadius}
-                    pathOptions={{ color, weight: 1, fillColor: color, fillOpacity: 0.34 }}
+                    pathOptions={{
+                      color,
+                      weight: 1,
+                      fillColor: color,
+                      fillOpacity: 0.34,
+                    }}
                   >
-                    <Popup>
-                      <strong>Zone thermique : {z.nom_zone}</strong>
-                      <br />
-                      PM2.5 moyen ({heures}h) : {fmtNum(z.moyenne_pollution, 2)} {z.unite}
-                      <br />
-                      Pic : {fmtNum(z.pic_pollution, 2)} {z.unite}
-                      <br />
-                      Niveau : {z.niveau_qualite} ({z.nb_mesures} mesures)
-                    </Popup>
+                    {popupContent}
                   </Circle>
-                </span>
+                </LayerGroup>
               );
             })}
 
@@ -147,14 +199,22 @@ export function CityMapPage({ capteurs = [], pollution = [], vehicules = [], heu
                 key={c.uuid_capteur || c.id}
                 center={[Number(c.lat), Number(c.lng)]}
                 radius={7}
-                pathOptions={{ color: "#fff", weight: 1.5, fillColor: color, fillOpacity: 0.95 }}
+                pathOptions={{
+                  color: "#fff",
+                  weight: 1.5,
+                  fillColor: color,
+                  fillOpacity: 0.95,
+                }}
               >
                 <Popup>
                   <strong>{SENSOR_TYPE_LABELS[c.type_cap] || c.type_cap}</strong>
                   <br />
                   Zone : {c.nom_zone}
                   <br />
-                  UUID : <span className="mono">{fmtShortId(c.uuid_capteur || c.id)}</span>
+                  UUID :{" "}
+                  <span className="mono">
+                    {fmtShortId(c.uuid_capteur || c.id)}
+                  </span>
                   <br />
                   Statut : {STATUS_LABELS[c.statut] || c.statut}
                   <br />
@@ -199,16 +259,20 @@ export function CityMapPage({ capteurs = [], pollution = [], vehicules = [], heu
         <div className="map-legend">
           <div className="legend-group">
             <span className="legend-item">
-              <span className="swatch" style={{ background: "#16a085" }} /> Capteur actif
+              <span className="swatch" style={{ background: "#16a085" }} />{" "}
+              Capteur actif
             </span>
             <span className="legend-item">
-              <span className="swatch" style={{ background: "#e5a63a" }} /> Maintenance
+              <span className="swatch" style={{ background: "#e5a63a" }} />{" "}
+              Maintenance
             </span>
             <span className="legend-item">
-              <span className="swatch" style={{ background: "#d45c61" }} /> Hors service
+              <span className="swatch" style={{ background: "#d45c61" }} />{" "}
+              Hors service
             </span>
             <span className="legend-item">
-              <span className="swatch" style={{ background: "#2563eb" }} /> Véhicule autonome
+              <span className="swatch" style={{ background: "#2563eb" }} />{" "}
+              Véhicule autonome
             </span>
           </div>
           <div className="legend-group">
@@ -216,13 +280,16 @@ export function CityMapPage({ capteurs = [], pollution = [], vehicules = [], heu
               <span className="swatch" style={{ background: "#16a34a" }} /> ≤15
             </span>
             <span className="legend-item">
-              <span className="swatch" style={{ background: "#eab308" }} /> 15–25
+              <span className="swatch" style={{ background: "#eab308" }} />{" "}
+              15–25
             </span>
             <span className="legend-item">
-              <span className="swatch" style={{ background: "#f97316" }} /> 25–35
+              <span className="swatch" style={{ background: "#f97316" }} />{" "}
+              25–35
             </span>
             <span className="legend-item">
-              <span className="swatch" style={{ background: "#dc2626" }} /> &gt;35 µg/m³
+              <span className="swatch" style={{ background: "#dc2626" }} />{" "}
+              &gt;35 µg/m³
             </span>
           </div>
         </div>
