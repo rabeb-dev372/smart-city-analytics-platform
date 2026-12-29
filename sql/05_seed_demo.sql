@@ -21,6 +21,13 @@ INSERT INTO type_capteur (type_cap) VALUES
     ('dechets'),
     ('eclairage')
 ON CONFLICT (type_cap) DO NOTHING;
+-- Garde-fou : propriétaires référencés par les capteurs de démo
+INSERT INTO proprietaire (id_prop, nom, type_prop, email, telephone, address) VALUES
+    ('b0000000-0000-0000-0000-000000000001', 'Municipalité de Sousse', 'public', 'municipalite@example.com', NULL, 'Sousse'),
+    ('b0000000-0000-0000-0000-000000000002', 'Société Exemple',        'prive',  'societe@example.com',      NULL, 'Sahloul, Sousse'),
+    ('b0000000-0000-0000-0000-000000000003', 'Opérateur Mobilité Urbaine', 'prive', 'mobilite@example.tn', '+216 73 000 003', 'Sousse Centre')
+ON CONFLICT (id_prop) DO NOTHING;
+
 
 
 -- Garde-fou : propriétaires référencés par les capteurs de démo

@@ -8,6 +8,7 @@ from app.routers import zones
 from app.routers import citoyens
 from app.routers import interventions   
 from app.routers import trajets
+from app.routers import capteurs
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -45,3 +46,4 @@ app.include_router(zones.router)
 app.include_router(citoyens.router)
 app.include_router(interventions.router)
 app.include_router(trajets.router)
+app.include_router(capteurs.router)
