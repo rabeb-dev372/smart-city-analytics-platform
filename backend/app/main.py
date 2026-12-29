@@ -34,7 +34,12 @@ def health(conn: psycopg.Connection = Depends(get_conn)):
     with conn.cursor() as cur:
         cur.execute("SELECT 1 AS ok, current_database() AS db")
         row = cur.fetchone()
-    return {"status": "ok", "database": row[1]}
+    return {
+        "status": "ok",
+        "database": row[1] if row and len(row) > 1 else None,
+        "timezone": settings.app_timezone,
+    }
+
 
 app.include_router(zones.router)
 app.include_router(citoyens.router)

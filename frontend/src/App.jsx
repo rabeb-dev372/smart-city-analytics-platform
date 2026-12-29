@@ -667,19 +667,40 @@ function PredictionsPage() {
   );
 }
 
-function ReportsPage({ engagementItems = [], zonesCount = 0 }) {
+function ReportsPage({
+  engagementItems = [],
+  zonesCount = 0,
+  sensors = [],
+  metrics = {},
+}) {
   const escapeCSV = (value) => {
     const str = String(value ?? "");
     return `"${str.replaceAll('"', '""')}"`;
+  };
+
+  const formatMetric = (val, unit = "") => {
+    if (val === null || val === undefined || val === "") return "N/A";
+    return unit ? `${val} ${unit}` : String(val);
   };
 
   const exportCSV = () => {
     const rows = [
       ["Metric", "Value"],
       ["Zones Loaded", String(zonesCount)],
-      ["Traffic Efficiency", "78%"],
-      ["Air Quality Index", "42 AQI"],
-      ["Energy Consumption", "1284 kWh"],
+      ["Sensors Loaded", String(sensors.length)],
+      ["Engagement Records", String(engagementItems.length)],
+      [
+        "Traffic Efficiency",
+        formatMetric(metrics.trafficEfficiency, metrics.trafficUnit || "%"),
+      ],
+      [
+        "Air Quality Index",
+        formatMetric(metrics.airQualityIndex, metrics.airUnit || "AQI"),
+      ],
+      [
+        "Energy Consumption",
+        formatMetric(metrics.energyConsumption, metrics.energyUnit || "kWh"),
+      ],
       [],
       [
         "Citoyen",
@@ -726,7 +747,9 @@ function ReportsPage({ engagementItems = [], zonesCount = 0 }) {
         <div>
           <span className="report-icon">▤</span>
           <h3>City Performance Report</h3>
-          <p>Export a CSV summary containing dashboard metrics and API engagement data.</p>
+          <p>
+            Export a CSV summary ({zonesCount} zones, {engagementItems.length} engagement rows).
+          </p>
         </div>
         <button className="primary-button" onClick={exportCSV}>
           ↓ Export CSV
@@ -734,11 +757,16 @@ function ReportsPage({ engagementItems = [], zonesCount = 0 }) {
       </div>
       <div className="panel">
         <h3>Report Summary</h3>
-        <SensorTable />
+        {sensors.length > 0 ? (
+          <SensorTable rows={sensors} />
+        ) : (
+          <p className="muted">Aucune donnée capteur live chargée pour cette vue.</p>
+        )}
       </div>
     </>
   );
 }
+
 
 function SettingsPage() {
   const [city, setCity] = useState("Sousse");

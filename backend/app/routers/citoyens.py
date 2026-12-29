@@ -31,7 +31,10 @@ def citoyens_plus_engages(
                     ), 0),
                     30
                 ) AS bonus_mobilite
-            FROM public.prefere pr
+            FROM (
+                SELECT DISTINCT id_cit, id_moyen
+                FROM public.prefere
+            ) pr
             GROUP BY pr.id_cit
         ),
         consultations_score AS (
@@ -57,11 +60,15 @@ def citoyens_plus_engages(
                 (
                     100.0 * (
                         0.50 * (COALESCE(c.score, 0)::numeric / 100.0)
-                        + 0.30 * LEAST(
-                            COALESCE(cs.nb_consultations, 0)::numeric
-                            / NULLIF(sc.total_consultations, 0),
-                            1.0
+                                                + 0.30 * COALESCE(
+                            LEAST(
+                                COALESCE(cs.nb_consultations, 0)::numeric
+                                / NULLIF(sc.total_consultations, 0),
+                                1.0
+                            ),
+                            0.0
                         )
+
                         + 0.20 * (
                             LEAST(GREATEST(COALESCE(ms.bonus_mobilite, 0), 0), 30)::numeric / 30.0
                         )

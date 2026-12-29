@@ -1,4 +1,5 @@
 from pathlib import Path
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -28,6 +29,13 @@ class Settings(BaseSettings):
     def report_path(self) -> Path:
         p = Path(self.report_dir)
         return p if p.is_absolute() else BACKEND_DIR / p
+
+    @model_validator(mode="after")
+    def _validate_pool_sizes(self) -> "Settings":
+        if self.db_pool_max_size < self.db_pool_min_size:
+            self.db_pool_max_size = self.db_pool_min_size
+        return self
+
 
 
 settings = Settings()

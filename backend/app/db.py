@@ -4,12 +4,24 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 from fastapi import HTTPException
 
 from app.config import settings
+from zoneinfo import ZoneInfo
+from psycopg import sql
+
+
+def _configure_conn(conn: psycopg.Connection) -> None:
+    tz = settings.app_timezone
+    ZoneInfo(tz)  # lève si le fuseau est invalide
+    with conn.cursor() as cur:
+        cur.execute(sql.SQL("SET TIME ZONE {}").format(sql.Literal(tz)))
+    conn.commit()    
+
 
 pool = ConnectionPool(
     conninfo=settings.database_url,
     min_size=settings.db_pool_min_size,
     max_size=settings.db_pool_max_size,
     timeout=settings.db_pool_timeout,
+    configure=_configure_conn,
     open=False,
 )
 
