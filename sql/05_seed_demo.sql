@@ -22,6 +22,13 @@ INSERT INTO type_capteur (type_cap) VALUES
     ('eclairage')
 ON CONFLICT (type_cap) DO NOTHING;
 
+
+-- Garde-fou : propriétaires référencés par les capteurs de démo
+INSERT INTO proprietaire (id_prop, nom, type_prop, email, telephone, address) VALUES
+    ('b0000000-0000-0000-0000-000000000001', 'Municipalité de Sousse', 'public', 'municipalite@example.com', NULL, 'Sousse'),
+    ('b0000000-0000-0000-0000-000000000002', 'Société Exemple',        'prive',  'societe@example.com',      NULL, 'Sahloul, Sousse'),
+    ('b0000000-0000-0000-0000-000000000003', 'Opérateur Mobilité Urbaine', 'prive', 'mobilite@example.tn', '+216 73 000 003', 'Sousse Centre')
+ON CONFLICT (id_prop) DO NOTHING;
 -- ---------------------------------------------------------------- Q1/Q2 : capteurs complémentaires
 INSERT INTO capteur (uuid_capteur, statut, lng, lat, date_inst, id_prop, type_cap, id_zone) VALUES
     ('c0000000-0000-0000-0000-000000000009', 'actif',       10.593000, 35.834000, '2026-03-01', 'b0000000-0000-0000-0000-000000000002', 'qualite_air', 'a0000000-0000-0000-0000-000000000002'),
@@ -184,6 +191,26 @@ LATERAL (VALUES
     ('e0000000-0000-0000-0000-000000000022'::uuid, GREATEST(n.debut_mois, n.d - 3),  '11:00', 'predictive', 'validee',  35,  48.00, 1.35, TRUE,  'c0000000-0000-0000-0000-000000000016'::uuid)
 ) AS v(id, d, h, nature, statut, duree, cout, co2, ia, capteur)
 ON CONFLICT (id_inv) DO NOTHING;
+
+-- Ajouter le troisième technicien utilisé dans les interventions de démonstration
+INSERT INTO technicien (id_tech, nom, prenom, email)
+VALUES (
+    'd0000000-0000-0000-0000-000000000003',
+    'Demo',
+    'Sami',
+    'sami.demo@example.com'
+)
+ON CONFLICT (id_tech) DO NOTHING;
+
+INSERT INTO technicien (id_tech, nom, prenom, email)
+VALUES (
+    'd0000000-0000-0000-0000-000000000004',
+    'Demo',
+    'Amine',
+    'amine.demo@example.com'
+)
+ON CONFLICT (id_tech) DO NOTHING;
+
 
 INSERT INTO intervenir (id_inv, id_tech) VALUES
     ('e0000000-0000-0000-0000-000000000010', 'd0000000-0000-0000-0000-000000000002'),
