@@ -9,6 +9,22 @@ import {
   recommandationAir,
 } from "../utils/format.js";
 
+function toFixedOrBlank(val, digits = 2) {
+  if (val == null || val === "" || Number.isNaN(Number(val))) return "";
+  return Number(val).toFixed(digits);
+}
+
+function appendBlock(rows, title, headers, bodyRows) {
+  rows.push([`=== ${title} ===`]);
+  rows.push(headers);
+  if (bodyRows.length === 0) {
+    rows.push(["Aucune donnée"]);
+  } else {
+    rows.push(...bodyRows);
+  }
+  rows.push([]);
+}
+
 export function ReportsPage({
   kpi,
   disponibilite = [],
@@ -16,6 +32,7 @@ export function ReportsPage({
   citoyens = [],
   predictivesValidees = null,
   trajets = [],
+  energieResume = null,
   heures = 24,
 }) {
   const [showPreview, setShowPreview] = useState(true);
@@ -51,60 +68,121 @@ export function ReportsPage({
   }, [pollution, kpi, heures]);
 
   const exportCsv = () => {
-    const rows = [
-      ["Section", "Indicateur / Nom", "Valeur 1", "Valeur 2", "Détail"],
-      ["KPI", "Zones", kpi?.nb_zones ?? "", "", ""],
+    const rows = [];
+
+    appendBlock(
+      rows,
+      "MÉTADONNÉES",
+      ["Paramètre", "Valeur"],
       [
-        "KPI",
-        "Disponibilité (%)",
-        kpi?.taux_disponibilite_pct != null ? kpi.taux_disponibilite_pct.toFixed(2) : "",
-        `${kpi?.capteurs_operationnels ?? 0}/${kpi?.total_capteurs ?? 0}`,
-        `Fraîcheur ${heures}h`,
-      ],
+        ["Généré le (ISO)", report.genere_le],
+        ["Fuseau horaire", "Africa/Tunis"],
+        ["Fenêtre d'analyse (h)", heures],
+      ]
+    );
+
+    appendBlock(
+      rows,
+      "1. KPI GLOBAUX",
+      ["Indicateur", "Valeur", "Unité", "Contexte"],
       [
-        "KPI",
-        "PM2.5 moyen",
-        kpi?.pm25_moyen != null ? kpi.pm25_moyen.toFixed(2) : "",
-        kpi?.pm25_pic != null ? kpi.pm25_pic.toFixed(2) : "",
-        kpi?.air_unite || "µg/m3",
-      ],
-      [
-        "KPI",
-        "Interventions prédictives (mois)",
-        predictivesValidees?.nb_interventions ?? "",
-        predictivesValidees?.economie_co2_totale ?? "",
-        "kg CO2 évités",
-      ],
-      ...report.zones.map((z) => [
-        "Pollution Q1",
+        ["Zones couvertes", kpi?.nb_zones ?? "", "zones", ""],
+        [
+          "Disponibilité réseau",
+          toFixedOrBlank(kpi?.taux_disponibilite_pct, 2),
+          "%",
+          `${kpi?.capteurs_operationnels ?? 0}/${kpi?.total_capteurs ?? 0} actifs frais`,
+        ],
+        [
+          "PM2.5 moyen",
+          toFixedOrBlank(kpi?.pm25_moyen, 2),
+          kpi?.air_unite || "µg/m3",
+          `Pic: ${toFixedOrBlank(kpi?.pm25_pic, 2)} ${kpi?.air_unite || "µg/m3"}`,
+        ],
+        [
+          "Interventions prédictives (mois)",
+          predictivesValidees?.nb_interventions ?? "",
+          "interventions",
+          `${toFixedOrBlank(predictivesValidees?.economie_co2_totale, 2)} kg CO2 évités`,
+        ],
+      ]
+    );
+
+    if (energieResume) {
+      appendBlock(
+        rows,
+        "2. ÉNERGIE",
+        ["Compteurs", "Fenêtre (h)", "Mesures", "Cumul_kWh", "Pic_kWh"],
+        [
+          [
+            energieResume.nb_capteurs ?? "",
+            heures,
+            energieResume.nb_mesures ?? "",
+            toFixedOrBlank(energieResume.cumul_kwh, 2),
+            toFixedOrBlank(energieResume.pic_kwh, 2),
+          ],
+        ]
+      );
+    }
+
+    appendBlock(
+      rows,
+      "3. QUALITÉ DE L'AIR (Q1)",
+      ["Zone", "Moyenne", "Pic", "Unité", "Nb_Mesures", "Niveau", "Recommandation"],
+      report.zones.map((z) => [
         z.nom_zone,
-        z.moyenne_pollution,
-        z.pic_pollution,
-        `${z.niveau_qualite} (${z.nb_mesures} mesures)`,
-      ]),
-      ...disponibilite.map((z) => [
-        "Disponibilité Q2",
+        toFixedOrBlank(z.moyenne_pollution, 2),
+        toFixedOrBlank(z.pic_pollution, 2),
+        z.unite || kpi?.air_unite || "µg/m3",
+        z.nb_mesures ?? 0,
+        z.niveau_qualite,
+        z.recommandation,
+      ])
+    );
+
+    appendBlock(
+      rows,
+      "4. DISPONIBILITÉ (Q2)",
+      ["Zone", "Taux_Pct", "Actifs", "Total", "Maintenance", "Hors_Ligne", "Retirés"],
+      disponibilite.map((z) => [
         z.nom_zone,
-        `${z.taux_disponibilite_pct}%`,
-        `${z.capteurs_actifs}/${z.total_capteurs}`,
-        `Maint: ${z.capteurs_maintenance}, Hors ligne: ${z.capteurs_hors_ligne}, Retirés: ${z.capteurs_retires}`,
-      ]),
-      ...citoyens.map((c) => [
-        "Citoyens Q3",
+        toFixedOrBlank(z.taux_disponibilite_pct, 1),
+        z.capteurs_actifs ?? 0,
+        z.total_capteurs ?? 0,
+        z.capteurs_maintenance ?? 0,
+        z.capteurs_hors_ligne ?? 0,
+        z.capteurs_retires ?? 0,
+      ])
+    );
+
+    appendBlock(
+      rows,
+      "5. CITOYENS (Q3)",
+      ["Rang", "Citoyen", "Indice_Engagement", "Score_Écologique", "Moyens_Préférés"],
+      citoyens.map((c, idx) => [
+        idx + 1,
         c.nom,
-        c.indice_engagement,
-        c.score_ecologique,
+        toFixedOrBlank(c.indice_engagement, 2),
+        c.score_ecologique ?? "",
         c.moyens_preferes || "",
-      ]),
-      ...trajets.map((t) => [
-        "Trajets Q5",
-        `${t.imm} (${t.zone_depart || "?"} -> ${t.zone_arrivee || "?"})`,
-        t.economie_co2,
-        `${t.duree_min} min`,
-        t.date_depart,
-      ]),
-    ];
-    downloadCsv("neo-sousse-2030-rapport.csv", rows);
+      ])
+    );
+
+    appendBlock(
+      rows,
+      "6. TRAJETS (Q5)",
+      ["Véhicule", "Départ", "Arrivée", "CO2_Évité_kg", "Durée_min", "Date_Départ"],
+      trajets.map((t) => [
+        t.imm,
+        t.zone_depart || "?",
+        t.zone_arrivee || "?",
+        toFixedOrBlank(t.economie_co2, 2),
+        t.duree_min ?? "",
+        t.date_depart || "",
+      ])
+    );
+
+    downloadCsv(`neo-sousse-2030-rapport-${heures}h.csv`, rows);
   };
 
   const exportJson = () => {
@@ -113,6 +191,7 @@ export function ReportsPage({
       JSON.stringify(
         {
           ...report,
+          energie: energieResume,
           disponibilite,
           citoyens,
           interventions_predictives_mois: predictivesValidees,
@@ -136,6 +215,11 @@ export function ReportsPage({
       `- **Moyenne urbaine (PM2.5)** : ${s.moyenne_ville_pm25 ?? "—"} ${kpi?.air_unite || "µg/m3"}`,
       `- **Zone la plus exposée** : ${s.zone_la_plus_polluee || "Aucune"}`,
       `- **Taux de disponibilité global (Q2)** : ${s.taux_disponibilite_pct ?? "—"} %`,
+      ...(energieResume
+        ? [
+            `- **Énergie cumulée** : ${toFixedOrBlank(energieResume.cumul_kwh, 2)} kWh (pic ${toFixedOrBlank(energieResume.pic_kwh, 2)} kWh, ${energieResume.nb_mesures ?? 0} mesures)`,
+          ]
+        : []),
       "",
       "## Qualité de l'air par zone (Q1)",
       "",
@@ -162,13 +246,9 @@ export function ReportsPage({
 
       <div className="panel">
         <div className="panel-heading">
-          <div>
-            <h3>Exports consolidés (données réelles Q1–Q5)</h3>
-            <p>
-              Le backend actuel ne dispose pas d'endpoint <code>/rapports/air</code> : le rapport
-              est assemblé en direct à partir des endpoints actifs.
-            </p>
-          </div>
+          
+            <h3>Exports consolidés </h3>
+         
           <div className="report-actions">
             <button type="button" className="secondary-button" onClick={exportCsv}>
               ↓ Export CSV
@@ -223,7 +303,7 @@ export function ReportsPage({
                 {report.zones.length === 0 ? (
                   <tr>
                     <td colSpan="6" className="empty-cell">
-                      Aucune donnée qualité de l'air sur les dernières {heures}h.
+                      Aucune donnée qualité de l&apos;air sur les dernières {heures}h.
                     </td>
                   </tr>
                 ) : (

@@ -61,8 +61,8 @@ export function MaintenancePage({
   return (
     <>
       <SectionHeader
-        title="Maintenance & Interventions IA (Q4)"
-        description="Bilan mensuel prédictif et historique complet avec binômes intervenant/valideur issus de PostgreSQL."
+        title="Maintenance & Interventions IA "
+        description="Bilan mensuel prédictif et historique complet avec binômes intervenant/valideur ."
         right={
           <label className="toggle-inline">
             <input

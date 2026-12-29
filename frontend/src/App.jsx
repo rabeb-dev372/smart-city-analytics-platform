@@ -47,7 +47,7 @@ const NAV_GROUPS = [
   {
     label: "MÉTIERS",
     items: [
-      ["Maintenance IA", "⚒"],
+      ["Maintenance & Interventions IA", "⚒"],
       ["Citoyens", "★"],
       ["Mobilité autonome", "⇄"],
     ],
@@ -235,7 +235,7 @@ export default function App() {
             onChangeHeures={updateHeures}
           />
         );
-      case "Maintenance IA":
+      case "Maintenance & Interventions IA":
         return (
           <MaintenancePage
             predictivesValidees={data.predictivesValidees}
@@ -243,6 +243,7 @@ export default function App() {
             initialList={data.interventions}
           />
         );
+
       case "Citoyens":
         return (
           <CitizensPage
