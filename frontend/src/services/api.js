@@ -15,6 +15,10 @@ export function getApiBase() {
   return DEFAULT_API_BASE;
 }
 
+export function getWsBase() {
+  return getApiBase().replace(/^http(s?):\/\//i, "ws$1://");
+}
+
 export function setApiBase(url) {
   try {
     const clean = String(url ?? "").trim().replace(/\/+$/, "");
@@ -116,4 +120,30 @@ export function fetchVehicules(autonomeSeulement = false) {
   return apiGet(
     `/trajets/vehicules?autonome_seulement=${autonomeSeulement ? "true" : "false"}`
   );
+}
+
+export async function postMesure({ uuid_capteur, valeur, unite }) {
+  const res = await fetch(`${getApiBase()}/capteurs/mesures`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      uuid_capteur,
+      valeur: Number(valeur),
+      unite: String(unite ?? "").trim(),
+    }),
+  });
+  if (!res.ok) {
+    let detail = "";
+    try {
+      const payload = await res.json();
+      detail = payload?.detail ? ` — ${payload.detail}` : "";
+    } catch {
+      // ignorer
+    }
+    throw new Error(`HTTP ${res.status} sur /capteurs/mesures${detail}`);
+  }
+  return res.json();
 }
