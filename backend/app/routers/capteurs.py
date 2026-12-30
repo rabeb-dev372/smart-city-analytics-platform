@@ -1,5 +1,7 @@
+from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 import psycopg
@@ -10,6 +12,58 @@ from app.db import get_conn
 
 router = APIRouter(prefix="/capteurs", tags=["capteurs"])
 
+STATUTS_HORS_SERVICE = {"hors_ligne", "hors_service", "maintenance", "en_maintenance"}
+
+
+def _get_app_tz() -> ZoneInfo | timezone:
+    try:
+        return ZoneInfo(settings.app_timezone)
+    except (ZoneInfoNotFoundError, AttributeError, TypeError):
+        return timezone.utc
+
+
+def _enrichir_capteur(row: dict, seuil_heures: int = 24) -> dict:
+    """Calcule l'état effectif du capteur à partir de son statut SQL et de la fraîcheur."""
+    statut_db = (row.get("statut") or "").strip().lower()
+    derniere = row.get("derniere_mesure_at")
+
+    if statut_db == "retire":
+        row["etat_effectif"] = "retire"
+        row["est_actif"] = False
+        row["age_heures"] = None
+        return row
+
+    if statut_db in STATUTS_HORS_SERVICE:
+        row["etat_effectif"] = "hors_service"
+        row["est_actif"] = False
+        row["age_heures"] = None
+        return row
+
+    if derniere is None:
+        row["etat_effectif"] = "hors_service"
+        row["est_actif"] = False
+        row["age_heures"] = None
+        return row
+
+    if isinstance(derniere, str):
+        derniere = datetime.fromisoformat(derniere)
+
+    if derniere.tzinfo is None:
+        derniere = derniere.replace(tzinfo=_get_app_tz())
+
+    now_utc = datetime.now(timezone.utc)
+    age_heures = round((now_utc - derniere.astimezone(timezone.utc)).total_seconds() / 3600, 2)
+
+    if age_heures > seuil_heures:
+        row["etat_effectif"] = "hors_service"
+        row["est_actif"] = False
+    else:
+        row["etat_effectif"] = "actif"
+        row["est_actif"] = True
+
+    row["age_heures"] = age_heures
+    return row
+
 
 @router.get("")
 def lister_capteurs(
@@ -17,6 +71,7 @@ def lister_capteurs(
     statut: Optional[str] = Query(default=None),
     zone_id: Optional[UUID] = Query(default=None),
     inclure_retires: bool = Query(default=False),
+    seuil_heures: int = Query(default=24, ge=1, le=8760),
     limite: int = Query(default=200, ge=1, le=500),
     conn: psycopg.Connection = Depends(get_conn),
 ):
@@ -79,7 +134,8 @@ def lister_capteurs(
             status_code=500, detail="Erreur SQL lors de la lecture des capteurs"
         ) from exc
 
-    return {"count": len(rows), "items": rows}
+    items = [_enrichir_capteur(dict(row), seuil_heures=seuil_heures) for row in rows]
+    return {"count": len(items), "items": items}
 
 
 @router.get("/energie/resume")
@@ -134,6 +190,7 @@ def resume_energie(
 @router.get("/{id_cap}")
 def detail_capteur(
     id_cap: UUID,
+    seuil_heures: int = Query(default=24, ge=1, le=8760),
     conn: psycopg.Connection = Depends(get_conn),
 ):
     """Détail d'un capteur par UUID (public.capteur + zone + proprietaire + dernière mesure)."""
@@ -154,7 +211,11 @@ def detail_capteur(
             m.valeur AS derniere_valeur,
             m.unite,
             m.date_mesure AS derniere_date,
-            m.heure_mesure AS derniere_heure
+            m.heure_mesure AS derniere_heure,
+            CASE
+                WHEN m.date_mesure IS NOT NULL AND m.heure_mesure IS NOT NULL
+                THEN (m.date_mesure + m.heure_mesure)::timestamp AT TIME ZONE %(tz)s
+            END AS derniere_mesure_at
         FROM public.capteur c
         JOIN public.zone z ON z.id_zone = c.id_zone
         JOIN public.proprietaire p ON p.id_prop = c.id_prop
@@ -169,7 +230,10 @@ def detail_capteur(
     """
     try:
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(sql, {"id_cap": id_cap})
+            cur.execute(
+                sql,
+                {"id_cap": id_cap, "tz": settings.app_timezone},
+            )
             row = cur.fetchone()
     except psycopg.Error as exc:
         raise HTTPException(
@@ -178,4 +242,5 @@ def detail_capteur(
 
     if not row:
         raise HTTPException(status_code=404, detail="Capteur introuvable")
-    return row
+
+    return _enrichir_capteur(dict(row), seuil_heures=seuil_heures)

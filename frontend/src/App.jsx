@@ -17,6 +17,7 @@ import { computeOverviewKpis } from "./utils/format.js";
 import { OverviewPage } from "./pages/OverviewPage.jsx";
 import { CityMapPage } from "./pages/CityMapPage.jsx";
 import { SensorsPage } from "./pages/SensorsPage.jsx";
+import { MeasuresPage } from "./pages/MeasuresPage.jsx";
 import { MaintenancePage } from "./pages/MaintenancePage.jsx";
 import { CitizensPage } from "./pages/CitizensPage.jsx";
 import { MobilityPage } from "./pages/MobilityPage.jsx";
@@ -42,6 +43,7 @@ const NAV_GROUPS = [
       ["Vue d'ensemble", "▦"],
       ["Carte & Thermique", "⌖"],
       ["Capteurs & Mesures", "⌁"],
+      ["Mesures", "◉"],
     ],
   },
   {
@@ -231,6 +233,13 @@ export default function App() {
             energieResume={data.energieResume}
             disponibilite={data.disponibilite}
             pollution={data.pollution}
+            heures={heures}
+            onChangeHeures={updateHeures}
+          />
+        );
+      case "Mesures":
+        return (
+          <MeasuresPage
             heures={heures}
             onChangeHeures={updateHeures}
           />
